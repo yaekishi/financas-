@@ -197,3 +197,12 @@ input,select{min-height:44px;border-radius:12px}
 .cartao-cab{display:flex;align-items:center;gap:12px}
 .cartao-cab h2{margin:0;flex:1}
 .cartao-cab .moeda{color:var(--muted);font-size:13px;white-space:nowrap}
+
+/* Tick menor e animado; pago bem identificado sem escurecer */
+.tick{width:28px;height:28px;font-size:15px;border-width:2px;transition:transform .18s ease,background .18s ease,border-color .18s ease}
+.tick:active{transform:scale(.82)}
+.tick.marcado{animation:tick-pop .35s ease}
+@keyframes tick-pop{0%{transform:scale(.6)}55%{transform:scale(1.25)}100%{transform:scale(1)}}
+.lista li.pago{opacity:1;border-color:var(--verde)}
+.lista li.pago .nome{text-decoration:none;color:var(--verde)}
+.card.pago{opacity:1;border-color:var(--verde)}
