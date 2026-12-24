@@ -180,3 +180,6 @@ input,select{min-height:44px;border-radius:12px}
 .linha-sync-acoes{display:flex;align-items:center;gap:10px}
 .btn-sync-icone{margin-left:0;padding:0}
 .icone-sync{width:38px;height:38px}
+
+.btn-detalhes{display:flex;align-items:center;justify-content:space-between;width:100%;background:none;border:none;color:var(--texto);font-size:19px;font-weight:700;font-family:inherit;cursor:pointer;padding:2px 0}
+.btn-detalhes-seta{color:var(--muted);font-size:24px;line-height:1}

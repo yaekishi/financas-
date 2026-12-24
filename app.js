@@ -1680,3 +1680,27 @@ document.querySelectorAll('.btn-info').forEach(function (btn) {
     if (ev.key === 'Escape' && modal.classList.contains('aberto')) fechar();
   });
 })();
+
+
+/* Botões Crédito/Débito abrem popup com os detalhes de todas as compras. */
+document.querySelectorAll('[data-detalhes]').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var tipo = btn.dataset.detalhes;
+    document.getElementById('modal-detalhes-titulo').textContent =
+      tipo === 'credito' ? 'Compras no crédito' : 'Compras no débito';
+    document.getElementById('lista-compras-credito').style.display = tipo === 'credito' ? '' : 'none';
+    document.getElementById('lista-compras-debito').style.display = tipo === 'debito' ? '' : 'none';
+    var modal = document.getElementById('modal-detalhes');
+    modal.style.display = ''; modal.classList.add('aberto');
+  });
+});
+(function () {
+  var modal = document.getElementById('modal-detalhes');
+  function fechar() { modal.style.display = 'none'; modal.classList.remove('aberto'); }
+  modal.addEventListener('click', function (ev) {
+    if (ev.target === modal || ev.target.closest('[data-fechar="modal-detalhes"]')) fechar();
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && modal.classList.contains('aberto')) fechar();
+  });
+})();
