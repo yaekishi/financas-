@@ -35,7 +35,7 @@ function estadoInicial() {
     parcelados: [
       { id: uid(), nome: 'Notebook', valorMes: 0, parcelaAtual: 0, parcelaTotal: 12 }
     ],
-    compras: [], /* {id, data, loja, valor, moeda, cartaoId, origem, setor, descricao} */
+    compras: [], /* {id, data, loja, valor, moeda, cartaoId, origem, setor, descricao, titular} */
     poupancas: [
       { id: uid(), nome: 'Emergência', meta: 0, guardado: 0, aporteMensal: 0 },
       { id: uid(), nome: 'PC gamer', meta: 0, guardado: 0, aporteMensal: 0 }
@@ -92,6 +92,7 @@ try {
   estado.compras.forEach(function (c) {
     if (c.setor === undefined) c.setor = null;
     if (c.descricao === undefined) c.descricao = '';
+    if (c.titular === undefined) c.titular = '';
   });
 })();
 
@@ -926,6 +927,7 @@ function sincronizar() {
         /* classificação vinda do script (WhatsApp/IA) vence a local */
         if (c.setor && c.setor !== local.setor) { local.setor = c.setor; atualizadas++; }
         if (c.descricao && c.descricao !== local.descricao) { local.descricao = c.descricao; atualizadas++; }
+        if (c.titular && c.titular !== local.titular) { local.titular = c.titular; atualizadas++; }
         return;
       }
       var cartaoId = mapearCartao(c.cartao);
@@ -934,7 +936,7 @@ function sincronizar() {
         id: String(c.id), data: c.data, loja: c.loja || 'Compra',
         valor: Number(c.valor) || 0, moeda: c.moeda || 'SEK',
         cartaoId: cartaoId, origem: 'applepay',
-        setor: c.setor || null, descricao: c.descricao || ''
+        setor: c.setor || null, descricao: c.descricao || '', titular: c.titular || ''
       };
       estado.compras.push(nova);
       existentes[nova.id] = nova;
@@ -981,7 +983,7 @@ document.getElementById('btn-add-compra').addEventListener('click', function () 
   var cartao = estado.cartoes.filter(function (c) { return c.id === cartaoId; })[0];
   estado.compras.push({
     id: 'manual-' + uid(), data: new Date().toISOString(), loja: loja,
-    valor: valor, moeda: cartao ? cartao.moeda : 'SEK', cartaoId: cartaoId, origem: 'manual', setor: null, descricao: ''
+    valor: valor, moeda: cartao ? cartao.moeda : 'SEK', cartaoId: cartaoId, origem: 'manual', setor: null, descricao: '', titular: ''
   });
   document.getElementById('compra-loja').value = '';
   document.getElementById('compra-valor').value = '';
@@ -1052,6 +1054,7 @@ document.getElementById('importar-arquivo').addEventListener('change', function 
       (estado.compras || []).forEach(function (c) {
         if (c.setor === undefined) c.setor = null;
         if (c.descricao === undefined) c.descricao = '';
+        if (c.titular === undefined) c.titular = '';
       });
       if (!estado.acesso || typeof estado.acesso !== 'object' ||
           (!estado.acesso.editorHash && !estado.acesso.leitorHash)) estado.acesso = null;
@@ -1109,7 +1112,8 @@ function renderCompras() {
       var d = new Date(c.data);
       li.innerHTML = '<div class="item-corpo"><div class="nome"></div><div class="sub"></div></div><strong></strong>';
       li.querySelector('.nome').textContent = c.loja || 'Compra';
-      li.querySelector('.sub').textContent = nomeDoCartao(c.cartaoId) + ' · ' +
+      li.querySelector('.sub').textContent = (c.titular ? c.titular + ' · ' : '') +
+        nomeDoCartao(c.cartaoId) + ' · ' +
         d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) +
         (c.origem === 'applepay' ? ' · Apple Pay' : '') +
         ' · ' + (c.setor || 'sem setor') + (c.descricao ? ' · “' + c.descricao + '”' : '');
@@ -1135,7 +1139,8 @@ function renderFila(doCiclo) {
     var cab = document.createElement('div');
     cab.className = 'resumo-linha';
     cab.innerHTML = '<span class="nome"></span><strong></strong>';
-    cab.querySelector('.nome').textContent = (c.loja || 'Compra') + ' · ' + nomeDoCartao(c.cartaoId);
+    cab.querySelector('.nome').textContent = (c.loja || 'Compra') +
+      (c.titular ? ' · ' + c.titular : '') + ' · ' + nomeDoCartao(c.cartaoId);
     cab.querySelector('strong').textContent = fmtValor(c.valor, c.moeda || 'SEK');
     item.appendChild(cab);
     var input = document.createElement('input');
