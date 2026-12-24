@@ -17,7 +17,7 @@
 <!-- TELA DE LOGIN (aparece quando há senhas de acesso definidas) -->
 <div id="tela-login" style="display:none">
   <div class="login-caixa">
-    <h1>Finanças</h1>
+    <div class="topo-linha"><h1>Finanças</h1><button id="btn-atualizar-app" class="btn-atualizar-icone" aria-label="Atualizar o app" title="Atualizar o app">🔄</button></div>
     <p class="muted">Digite sua senha pra entrar.</p>
     <label>Senha<input id="login-senha" type="password" placeholder="Sua senha" autocomplete="current-password"></label>
     <button id="btn-login" class="btn primario">Entrar</button>
@@ -152,7 +152,6 @@
       <h2>Acesso / login</h2>
       <p class="muted" id="acesso-status">Nenhuma senha de acesso definida: o app abre direto, sem login.</p>
       <button id="btn-abrir-acesso" class="btn secundario so-editor">Definir senhas</button>
-      <button id="btn-atualizar-app" class="btn secundario">🔄 Atualizar o app</button>
       <p id="atualizar-status" class="muted"></p>
       <button id="btn-sair-config" class="btn secundario" style="display:none">Sair (voltar pra tela de login)</button>
     </div>

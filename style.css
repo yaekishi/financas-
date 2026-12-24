@@ -206,3 +206,6 @@ input,select{min-height:44px;border-radius:12px}
 .lista li.pago{opacity:1;border-color:var(--verde)}
 .lista li.pago .nome{text-decoration:none;color:var(--verde)}
 .card.pago{opacity:1;border-color:var(--verde)}
+.topo-linha{display:flex;align-items:center;justify-content:space-between}
+.btn-atualizar-icone{background:none;border:1px solid var(--borda);border-radius:50%;width:38px;height:38px;font-size:18px;cursor:pointer}
+.btn-atualizar-icone:active{transform:rotate(180deg);transition:transform .3s ease}
