@@ -13,6 +13,7 @@ function garantirAutomacoes(e) {
   if (!e.regrasSetor || typeof e.regrasSetor !== 'object' || Array.isArray(e.regrasSetor)) e.regrasSetor = {};
   if (!Array.isArray(e.historicoCiclos)) e.historicoCiclos = [];
   if (e.ultimoCicloVisto === undefined) e.ultimoCicloVisto = null;
+  if (!e.salarioPorCiclo || typeof e.salarioPorCiclo !== 'object' || Array.isArray(e.salarioPorCiclo)) e.salarioPorCiclo = {};
   (e.poupancas || []).forEach(function (p) {
     if (p.ultimoAporteCiclo === undefined) p.ultimoAporteCiclo = null;
   });
@@ -53,6 +54,7 @@ function estadoInicial() {
     regrasSetor: {}, /* { lojaNormalizada: setor } classificação que aprende */
     historicoCiclos: [], /* snapshots de ciclos fechados */
     ultimoCicloVisto: null, /* chave do último ciclo aberto (virada) */
+    salarioPorCiclo: {}, /* { ciclo: salarioImputado } pedido a cada ciclo */
     acesso: null, /* {editorHash, leitorHash} SHA-256 das senhas do app; null = sem login */
     atualizadoEm: 0, /* timestamp ms da última alteração; 0 = nunca sincronizou */
     config: { url: '', senha: '' }
@@ -1234,7 +1236,7 @@ function botaoPagamento(pago, rotulo, aoClicar, desabilitado) {
 
 /* Popup de valor (fixa ou fatura do cartão): o campo não fica aberto
    no item; um botão discreto ✏️ abre este popup com Salvar/Cancelar. */
-var valorEditando = null; /* { tipo: 'fixa'|'cartao'|'poupanca', id, variavel, campo } */
+var valorEditando = null; /* { tipo: 'fixa'|'cartao'|'poupanca'|'salario', id, variavel, campo, ciclo } */
 function abrirPopupValorFixa(f, variavel, ciclo) {
   if (!podeEditar()) return;
   valorEditando = { tipo: 'fixa', id: f.id, variavel: !!variavel };
@@ -1282,11 +1284,44 @@ function abrirPopupValorPoupanca(poup, campo) {
   abrirModal('modal-valor');
   setTimeout(function () { input.focus(); input.select(); }, 60);
 }
+
+/* Salário imputado por ciclo: o app solicita a cada ciclo novo
+   (sem salário registrado pro ciclo = pede no Início e nas Fixas). */
+function salarioDoCiclo(ciclo) {
+  garantirAutomacoes(estado);
+  var v = Number(estado.salarioPorCiclo[ciclo.chave]);
+  return v > 0 ? v : null;
+}
+function abrirPopupSalario(ciclo) {
+  if (!podeEditar()) return;
+  ciclo = ciclo || cicloAtual();
+  valorEditando = { tipo: 'salario', ciclo: ciclo.chave };
+  document.getElementById('modal-valor-titulo').textContent = 'Salário deste ciclo';
+  document.getElementById('modal-valor-desc').textContent =
+    'Quanto caiu de salário no ciclo de ' + MESES_LONGOS[ciclo.inicio.getMonth()] +
+    '? Com ele o app mostra quanto já está comprometido e quanto sobra.';
+  document.getElementById('modal-valor-rotulo').textContent = 'Salário';
+  var input = document.getElementById('modal-valor-input');
+  prepararInputValor(input, 'SEK');
+  var atual = salarioDoCiclo(ciclo);
+  if (atual) definirValorInput(input, atual); else input.value = '';
+  abrirModal('modal-valor');
+  setTimeout(function () { input.focus(); input.select(); }, 60);
+}
 function salvarPopupValor() {
   if (!podeEditar() || !valorEditando) return;
   var input = document.getElementById('modal-valor-input');
   var v = parseValor(input.value);
   if (isNaN(v) || v < 0) v = 0;
+  if (valorEditando.tipo === 'salario') {
+    if (!(v > 0)) { input.focus(); return; } /* salário precisa ser positivo */
+    garantirAutomacoes(estado);
+    estado.salarioPorCiclo[valorEditando.ciclo] = v;
+    valorEditando = null;
+    fecharModal('modal-valor');
+    salvar(); renderInicio(); renderFixas();
+    return;
+  }
   if (valorEditando.tipo === 'cartao') {
     var cartao = estado.cartoes.filter(function (x) { return x.id === valorEditando.id; })[0];
     if (!cartao) { valorEditando = null; fecharModal('modal-valor'); return; }
@@ -1469,6 +1504,8 @@ function renderFixas() {
   document.getElementById('fixas-progresso-txt').textContent =
     qtdPagas + ' de ' + qtdDevidas + ' contas pagas neste ciclo';
   document.getElementById('fixas-progresso-pct').textContent = pct + '%';
+  renderSalarioCard(document.getElementById('fixas-salario'), ciclo,
+    { totalMes: total + tc.sek, faltaPagar: faltaMes }, true);
   aplicarPermissoes();
 }
 
@@ -2448,7 +2485,7 @@ function renderPoupancas() {
     var pct = meta > 0 ? Math.min(100, Math.round(guardado / meta * 100)) : 0;
     var meses = (falta > 0 && p.aporteMensal > 0) ? Math.ceil(falta / p.aporteMensal) : null;
     var card = document.createElement('div');
-    card.className = 'card';
+    card.className = 'card poup-card';
     card.innerHTML = '<div class="poup-topo"><img class="poup-icone" alt=""><div class="poup-titulos">' +
       '<div class="resumo-linha"><strong class="nome"></strong><strong class="pct"></strong></div></div></div>' +
       '<div class="barra"><div></div></div><div class="muted info"></div><div class="campos"></div>';
@@ -2502,8 +2539,11 @@ function renderPoupancas() {
     });
     card.appendChild(aportar);
     var remover = document.createElement('button');
-    remover.className = 'btn secundario so-editor';
-    remover.textContent = 'Remover meta';
+    remover.type = 'button';
+    remover.className = 'poup-remover so-editor';
+    remover.textContent = '✕';
+    remover.title = 'Remover meta';
+    remover.setAttribute('aria-label', 'Remover meta ' + p.nome);
     remover.addEventListener('click', function () {
       if (!podeEditar()) return;
       if (!confirm('Remover a meta "' + p.nome + '"?')) return;
@@ -2518,6 +2558,88 @@ function renderPoupancas() {
   aplicarPermissoes();
 }
 
+
+
+/* Card do salário (Início e Fixas): sem salário imputado, solicita;
+   com salário, mostra sobra em destaque e % comprometido. */
+function renderSalarioCard(el, ciclo, t, compacto) {
+  if (!el) return;
+  el.innerHTML = '';
+  el.className = 'salario-card' + (compacto ? ' compacto' : '');
+  var salario = salarioDoCiclo(ciclo);
+  var topo = document.createElement('div'); topo.className = 'salario-topo';
+  var rot = document.createElement('span'); rot.className = 'inicio-rotulo';
+  rot.textContent = compacto ? 'Salário do ciclo' : '💰 Salário do ciclo';
+  topo.appendChild(rot);
+  if (salario && podeEditar()) {
+    var btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'btn-editar-valor salario-editar';
+    btn.textContent = '✏️'; btn.title = 'Editar salário';
+    btn.setAttribute('aria-label', 'Editar salário deste ciclo');
+    btn.addEventListener('click', function () { abrirPopupSalario(ciclo); });
+    topo.appendChild(btn);
+  }
+  el.appendChild(topo);
+  if (!salario) {
+    var pergunta = document.createElement('div');
+    pergunta.className = 'salario-pergunta';
+    pergunta.textContent = 'Quanto foi o salário deste ciclo?';
+    el.appendChild(pergunta);
+    var ajuda = document.createElement('div');
+    ajuda.className = 'salario-ajuda';
+    ajuda.textContent = podeEditar()
+      ? 'Impute uma vez e o app mostra quanto já está comprometido e quanto sobra. A cada ciclo novo, ele pede de novo.'
+      : 'Ainda não foi imputado neste ciclo.';
+    el.appendChild(ajuda);
+    if (podeEditar()) {
+      var linha = document.createElement('div'); linha.className = 'salario-imputar';
+      var input = document.createElement('input');
+      input.placeholder = '0,00';
+      input.setAttribute('aria-label', 'Salário deste ciclo');
+      linha.appendChild(prepararInputValor(input, 'SEK'));
+      var btnSalvar = document.createElement('button');
+      btnSalvar.type = 'button'; btnSalvar.className = 'btn primario salario-btn';
+      btnSalvar.textContent = 'Imputar salário';
+      function imputar() {
+        if (!podeEditar()) return;
+        var v = parseValor(input.value);
+        if (!(v > 0)) { input.focus(); return; }
+        garantirAutomacoes(estado);
+        estado.salarioPorCiclo[ciclo.chave] = v;
+        salvar(); renderInicio(); renderFixas();
+      }
+      btnSalvar.addEventListener('click', imputar);
+      input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') imputar(); });
+      linha.appendChild(btnSalvar);
+      el.appendChild(linha);
+    }
+    return;
+  }
+  var comprometido = t.totalMes;
+  var sobra = salario - comprometido;
+  var pct = Math.round(comprometido / salario * 100);
+  var sobraEl = document.createElement('div');
+  sobraEl.className = 'salario-sobra ' + (sobra >= 0 ? 'verde' : 'vermelho');
+  sobraEl.textContent = (sobra >= 0 ? 'Sobra ' : 'Falta ') + fmtValor(Math.abs(sobra), 'SEK');
+  el.appendChild(sobraEl);
+  var detalhe = document.createElement('div');
+  detalhe.className = 'salario-detalhe';
+  detalhe.textContent = 'Salário ' + fmtValor(salario, 'SEK') +
+    ' · comprometido ' + fmtValor(comprometido, 'SEK') + ' (' + pct + '%)' +
+    (t.faltaPagar > 0 ? ' · falta pagar ' + fmtValor(t.faltaPagar, 'SEK') : ' · tudo pago ✓');
+  el.appendChild(detalhe);
+  var barra = document.createElement('div'); barra.className = 'barra salario-barra';
+  var fill = document.createElement('div');
+  fill.style.width = Math.min(100, Math.max(0, pct)) + '%';
+  if (sobra < 0) fill.className = 'estourado';
+  barra.appendChild(fill);
+  el.appendChild(barra);
+  var legenda = document.createElement('div');
+  legenda.className = 'salario-legenda';
+  legenda.textContent = pct + '% do salário comprometido · ' + ciclo.diasRestantes +
+    (ciclo.diasRestantes === 1 ? ' dia' : ' dias') + ' pro próximo salário';
+  el.appendChild(legenda);
+}
 
 /* ---------- Aba Início (menu principal com resumos) ---------- */
 function renderInicio() {
@@ -2538,11 +2660,21 @@ function renderInicio() {
   var totalDias = Math.max(1, Math.round((ciclo.proximo - ciclo.inicio) / 86400000));
   var passados = Math.min(totalDias, Math.max(0, Math.round((hoje - ciclo.inicio) / 86400000)));
   var circ = 2 * Math.PI * 36;
+  var salario = salarioDoCiclo(ciclo);
   var anel = document.getElementById('inicio-anel-progresso');
-  anel.style.strokeDasharray = (passados / totalDias * circ) + ' ' + circ;
-  document.getElementById('inicio-dias').textContent = String(ciclo.diasRestantes);
-  document.getElementById('inicio-dias-rotulo').textContent =
-    ciclo.diasRestantes === 1 ? 'dia pro salário' : 'dias pro salário';
+  if (salario) {
+    /* Anel = % do salário já comprometido; dias ficam nas datas do hero. */
+    var pctSalario = Math.round(t.totalMes / salario * 100);
+    anel.style.strokeDasharray = (Math.min(100, Math.max(0, pctSalario)) / 100 * circ) + ' ' + circ;
+    document.getElementById('inicio-dias').textContent = pctSalario + '%';
+    document.getElementById('inicio-dias-rotulo').textContent = 'do salário comprometido';
+  } else {
+    anel.style.strokeDasharray = (passados / totalDias * circ) + ' ' + circ;
+    document.getElementById('inicio-dias').textContent = String(ciclo.diasRestantes);
+    document.getElementById('inicio-dias-rotulo').textContent =
+      ciclo.diasRestantes === 1 ? 'dia pro salário' : 'dias pro salário';
+  }
+  renderSalarioCard(document.getElementById('inicio-salario'), ciclo, t, false);
 
   /* Total do mês + status. */
   document.getElementById('inicio-total').textContent = fmtValor(t.totalMes, 'SEK');
@@ -2629,9 +2761,16 @@ function renderInicio() {
   /* Previsão até o salário. */
   var prev = previsaoMes(ciclo, t.faltaPagar);
   document.getElementById('inicio-previsao-valor').textContent = fmtValor(prev.valor, 'SEK');
-  document.getElementById('inicio-previsao-detalhe').textContent =
-    'Falta pagar + ritmo de compras · ' + ciclo.diasRestantes +
+  var prevDetalhe = 'Falta pagar + ritmo de compras · ' + ciclo.diasRestantes +
     (ciclo.diasRestantes === 1 ? ' dia' : ' dias') + ' restantes';
+  if (salario) {
+    var prevTotal = (t.totalMes - t.faltaPagar) + prev.valor;
+    var prevSobra = salario - prevTotal;
+    prevDetalhe = 'No ritmo atual: ' + Math.round(prevTotal / salario * 100) +
+      '% do salário · ' + (prevSobra >= 0 ? 'sobraria ' : 'faltaria ') +
+      fmtValor(Math.abs(prevSobra), 'SEK');
+  }
+  document.getElementById('inicio-previsao-detalhe').textContent = prevDetalhe;
 
   /* Mini gráfico: top 3 setores com barrinhas neon. */
   var lista = document.getElementById('inicio-setores-lista');
