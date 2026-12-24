@@ -64,7 +64,7 @@
       <div class="resumo-linha"><span>Já pago</span><strong id="cartoes-pago" class="verde">0 kr</strong></div>
       <div class="resumo-linha"><span>Falta pagar</span><strong id="cartoes-falta" class="amarelo">0 kr</strong></div>
       <div class="resumo-linha" id="cartoes-brl-linha" style="display:none"><span>Nubank — férias no Brasil, fora das contas (R$)</span><strong id="cartoes-brl">R$ 0</strong></div>
-      <button type="button" class="btn-info" aria-label="Informações" data-info="Ticke cada cartão quando pagar a fatura. Isso entra no TOTAL DO MÊS da aba Fixas.">i</button>
+      <button type="button" class="btn-info" aria-label="Informações" data-info="Confirme o pagamento de cada cartão quando pagar a fatura. Isso entra no TOTAL DO MÊS da aba Fixas.">i</button>
     </div>
     <div id="lista-cartoes"></div>
 
@@ -103,11 +103,11 @@
   <!-- ABA PARCELADOS -->
   <section id="aba-parcelados" class="aba">
     <div class="card klarna-parcelados-topo">
-      <button id="tick-klarna-parcelados" class="tick tick-grande" aria-label="Marcar fatura Klarna deste ciclo como paga"></button>
       <div>
-        <strong>Fatura Klarna deste ciclo paga</strong>
+        <strong>Fatura Klarna deste ciclo</strong>
         <div class="muted" id="klarna-parcelados-status">—</div>
       </div>
+      <button type="button" id="btn-klarna-parcelados" class="btn-pagamento" aria-label="Confirmar pagamento da fatura Klarna deste ciclo">Confirmar pagamento</button>
     </div>
     <div class="card resumo">
       <div class="resumo-linha"><span>Total por mês</span><strong id="parcelados-total-mes">0 kr</strong></div>
@@ -115,7 +115,7 @@
       <div class="resumo-linha"><span>Parcelados ativos</span><strong id="parcelados-ativos">0</strong></div>
       <div class="resumo-linha"><span>Próximo a terminar</span><strong id="parcelados-proximo">—</strong></div>
       <div class="resumo-linha"><span>Parcelas deste ciclo</span><strong id="parcelados-ciclo-status">—</strong></div>
-      <button type="button" class="btn-info" aria-label="Informações" data-info="Parcela atual = quantas parcelas já foram pagas. Ex.: Notebook 8/12 quer dizer que 8 já foram pagas e faltam 4. Parcelados são só do Klarna: o status de cada um segue o tick da fatura Klarna — tickou o Klarna (aqui no topo ou em Cartões), todas as parcelas do ciclo ficam pagas. Isso não muda o número da parcela atual, que você ajusta nos campos do card. O total por mês daqui é o mesmo da linha Parcelados (mês) no card do Klarna, na aba Cartões; não some os dois.">i</button>
+      <button type="button" class="btn-info" aria-label="Informações" data-info="Parcela atual = quantas parcelas já foram pagas. Ex.: Notebook 8/12 quer dizer que 8 já foram pagas e faltam 4. Parcelados são só do Klarna: o status de cada um segue a confirmação de pagamento da fatura Klarna — confirmou o Klarna (aqui no topo ou em Cartões), todas as parcelas do ciclo ficam pagas. Isso não muda o número da parcela atual, que você ajusta nos campos do card. O total por mês daqui é o mesmo da linha Parcelados (mês) no card do Klarna, na aba Cartões; não some os dois.">i</button>
     </div>
     <div id="lista-parcelados"></div>
     <button id="btn-add-parcelado" class="btn secundario so-editor">+ Adicionar parcelado</button>
@@ -143,7 +143,7 @@
     </div>
     <div class="card">
       <h2>Banco de dados (nuvem)</h2>
-      <button type="button" class="btn-info" aria-label="Informações" data-info="Fixas, ticks, cartões, parcelados, compras e poupanças ficam guardados na aba “Estado” da sua planilha do Apps Script e sincronizam sozinhos: ao abrir, ao alterar qualquer coisa e ao voltar a internet. A URL e a senha nunca sobem. Se dois aparelhos alterarem, vale o último que salvou — sem juntar as alterações.">i</button>
+      <button type="button" class="btn-info" aria-label="Informações" data-info="Fixas, pagamentos confirmados, cartões, parcelados, compras e poupanças ficam guardados na aba “Estado” da sua planilha do Apps Script e sincronizam sozinhos: ao abrir, ao alterar qualquer coisa e ao voltar a internet. A URL e a senha nunca sobem. Se dois aparelhos alterarem, vale o último que salvou — sem juntar as alterações.">i</button>
       <button id="btn-enviar-nuvem" class="btn primario">Enviar dados pra nuvem agora</button>
       <button id="btn-baixar-nuvem" class="btn secundario">Baixar dados da nuvem</button>
       <p id="nuvem-status" class="muted"></p>
@@ -174,6 +174,20 @@
   <div class="modal" role="dialog" aria-modal="true">
     <div class="modal-cab"><h2>Informações</h2><button type="button" class="modal-fechar" data-fechar="modal-info" aria-label="Fechar">✕</button></div>
     <p id="modal-info-txt" class="muted"></p>
+  </div>
+</div>
+
+<!-- POPUP DE VALOR DA CONTA FIXA (campo não fica aberto no item) -->
+<div class="modal-fundo" id="modal-valor" style="display:none">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-valor-titulo">
+    <div class="modal-cab"><h2 id="modal-valor-titulo">Valor</h2>
+      <button type="button" class="modal-fechar" data-fechar="modal-valor" aria-label="Fechar">✕</button></div>
+    <p class="muted" id="modal-valor-desc"></p>
+    <label><span id="modal-valor-rotulo">Valor (kr)</span><input id="modal-valor-input" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0,00"></label>
+    <div class="modal-botoes">
+      <button type="button" id="btn-valor-cancelar" class="btn secundario">Cancelar</button>
+      <button type="button" id="btn-valor-salvar" class="btn primario">Salvar</button>
+    </div>
   </div>
 </div>
 
