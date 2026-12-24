@@ -653,7 +653,13 @@ function renderTudo() {
 renderTudo();
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(function () { /* offline opcional */ });
+  navigator.serviceWorker.register('sw.js').then(function (reg) {
+    reg.update(); /* procura versão nova a cada abertura */
+  }).catch(function () { /* offline opcional */ });
+  var recarregou = false;
+  navigator.serviceWorker.addEventListener('controllerchange', function () {
+    if (recarregou) return; recarregou = true; location.reload();
+  });
 }
 
 document.getElementById('btn-sync2').addEventListener('click', function () { sincronizar(); });
