@@ -183,3 +183,7 @@ input,select{min-height:44px;border-radius:12px}
 
 .btn-detalhes{display:flex;align-items:center;justify-content:space-between;width:100%;background:none;border:none;color:var(--texto);font-size:19px;font-weight:700;font-family:inherit;cursor:pointer;padding:2px 0}
 .btn-detalhes-seta{color:var(--muted);font-size:24px;line-height:1}
+
+.klarna-parcelados-topo{display:flex;align-items:center;gap:14px}
+.tick-grande{width:44px;height:44px;font-size:24px;flex:none}
+.btn-parcelados{width:100%;margin-top:10px}

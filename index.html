@@ -101,13 +101,20 @@
 
   <!-- ABA PARCELADOS -->
   <section id="aba-parcelados" class="aba">
+    <div class="card klarna-parcelados-topo">
+      <button id="tick-klarna-parcelados" class="tick tick-grande" aria-label="Marcar fatura Klarna deste ciclo como paga"></button>
+      <div>
+        <strong>Fatura Klarna deste ciclo paga</strong>
+        <div class="muted" id="klarna-parcelados-status">—</div>
+      </div>
+    </div>
     <div class="card resumo">
       <div class="resumo-linha"><span>Total por mês</span><strong id="parcelados-total-mes">0 kr</strong></div>
       <div class="resumo-linha"><span>Total que ainda falta</span><strong id="parcelados-total-restante" class="amarelo">0 kr</strong></div>
       <div class="resumo-linha"><span>Parcelados ativos</span><strong id="parcelados-ativos">0</strong></div>
       <div class="resumo-linha"><span>Próximo a terminar</span><strong id="parcelados-proximo">—</strong></div>
       <div class="resumo-linha"><span>Parcelas deste ciclo</span><strong id="parcelados-ciclo-status">—</strong></div>
-      <button type="button" class="btn-info" aria-label="Informações" data-info="Parcela atual = quantas parcelas já foram pagas. Ex.: Notebook 8/12 quer dizer que 8 já foram pagas e faltam 4. O tick marca só a parcela deste ciclo como paga — ele não muda o número da parcela atual, que você ajusta nos campos do card. O total por mês daqui é o mesmo da linha Parcelados (mês) no card do Klarna, na aba Cartões; não some os dois.">i</button>
+      <button type="button" class="btn-info" aria-label="Informações" data-info="Parcela atual = quantas parcelas já foram pagas. Ex.: Notebook 8/12 quer dizer que 8 já foram pagas e faltam 4. Parcelados são só do Klarna: o status de cada um segue o tick da fatura Klarna — tickou o Klarna (aqui no topo ou em Cartões), todas as parcelas do ciclo ficam pagas. Isso não muda o número da parcela atual, que você ajusta nos campos do card. O total por mês daqui é o mesmo da linha Parcelados (mês) no card do Klarna, na aba Cartões; não some os dois.">i</button>
     </div>
     <div id="lista-parcelados"></div>
     <button id="btn-add-parcelado" class="btn secundario so-editor">+ Adicionar parcelado</button>
