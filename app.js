@@ -531,9 +531,16 @@ function sincronizar() {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({ segredo: estado.config.senha, acao: 'compras' })
-  }).then(function (r) { return r.json(); }).then(function (dados) {
+  }).then(function (r) {
+    return r.text().then(function (txt) {
+      try { return JSON.parse(txt); }
+      catch (e) { throw new Error('resposta não-JSON (HTTP ' + r.status + '): ' + txt.slice(0, 80)); }
+    });
+  }).then(function (dados) {
     if (!dados || !Array.isArray(dados.compras)) {
-      status.textContent = 'Resposta inesperada do script. Confira a URL e a senha.';
+      status.textContent = dados && dados.erro === 'segredo invalido'
+        ? 'Senha não bate com a do script. Confira a senha na Config e no código.'
+        : 'Resposta inesperada do script: ' + JSON.stringify(dados).slice(0, 120);
       return;
     }
     var existentes = {};
@@ -566,8 +573,9 @@ function sincronizar() {
       : [novas ? novas + (novas === 1 ? ' compra nova' : ' compras novas') : '',
          atualizadas ? atualizadas + ' classificação(ões) atualizada(s)' : '']
         .filter(Boolean).join(' · ') + '.';
-  }).catch(function () {
-    status.textContent = 'Não consegui falar com o script. Confira a URL, a implantação (acesso: qualquer pessoa) e a internet.';
+  }).catch(function (err) {
+    status.textContent = 'Não consegui falar com o script (' + (err && err.message ? err.message : err) +
+      '). Confira a URL completa (termina em /exec), a implantação (acesso: qualquer pessoa) e a internet.';
   });
 }
 
