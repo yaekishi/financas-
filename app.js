@@ -1492,3 +1492,24 @@ document.getElementById('btn-add-poupanca').addEventListener('click', function (
   estado.poupancas.push({ id: uid(), nome: nome.trim(), meta: 0, guardado: 0, aporteMensal: 0 });
   salvar(); renderPoupancas();
 });
+
+
+/* Ícone de informação: detalhes explicativos escondidos num popup. */
+document.querySelectorAll('.btn-info').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    document.getElementById('modal-info-txt').textContent = btn.dataset.info || '';
+    var modal = document.getElementById('modal-info');
+    modal.style.display = '';
+    modal.classList.add('aberto');
+  });
+});
+(function () {
+  var modal = document.getElementById('modal-info');
+  function fechar() { modal.style.display = 'none'; modal.classList.remove('aberto'); }
+  modal.addEventListener('click', function (ev) {
+    if (ev.target === modal || ev.target.closest('[data-fechar="modal-info"]')) fechar();
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && modal.classList.contains('aberto')) fechar();
+  });
+})();

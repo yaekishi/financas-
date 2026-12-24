@@ -165,3 +165,5 @@ input,select{min-height:44px;border-radius:12px}
 @keyframes girar{to{transform:rotate(360deg)}}
 
 .icone-item{width:44px;height:44px;border-radius:12px;object-fit:cover;flex:none}
+
+.btn-info{width:22px;height:22px;border-radius:50%;border:1px solid var(--borda);background:var(--card2);color:var(--muted);font-style:italic;font-weight:700;font-size:13px;cursor:pointer;flex:none}
