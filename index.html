@@ -44,10 +44,12 @@
 </div>
 
 <header id="topo">
-  <h1>Finanças</h1>
-  <div id="selo-leitura" style="display:none">
-    <span class="selo">Somente leitura</span>
-    <button id="btn-sair-leitura" class="sair-discreto">Sair</button>
+  <div class="topo-titulo">
+    <h1>Finanças</h1>
+    <div id="selo-leitura" style="display:none">
+      <span class="selo">Somente leitura</span>
+      <button id="btn-sair-leitura" class="sair-discreto">Sair</button>
+    </div>
   </div>
   <div id="ciclo-info"></div>
   <div id="heartbeat-topo" class="heartbeat sem-url" title="Conexão com a planilha">
@@ -60,18 +62,31 @@
 <main>
   <!-- ABA FIXAS -->
   <section id="aba-fixas" class="aba ativa">
-    <div class="card resumo">
-      <div class="resumo-linha"><span>Total das fixas</span><strong id="fixas-total">0 kr</strong></div>
-      <div class="resumo-linha"><span>Já pago</span><strong id="fixas-pago" class="verde">0 kr</strong></div>
-      <div class="resumo-linha"><span>Falta pagar (fixas)</span><strong id="fixas-falta" class="amarelo">0 kr</strong></div>
-      <div class="resumo-linha"><span>Cartões (faturas SEK)</span><strong id="mes-cartoes">0 kr</strong></div>
-      <div class="resumo-linha total-mes"><span>TOTAL DO MÊS</span><strong id="mes-total">0 kr</strong></div>
-      <div class="resumo-linha"><span>Falta pagar no mês</span><strong id="mes-falta" class="amarelo">0 kr</strong></div>
-      <div class="resumo-linha"><span>Previsão até o próximo salário</span><strong id="mes-previsao">0 kr</strong></div>
-      <div class="resumo-linha" id="mes-brl-linha" style="display:none"><span>Nubank — férias no Brasil, fora das contas (R$)</span><strong id="mes-brl">R$ 0</strong></div>
-      <button type="button" class="btn-info" aria-label="Informações" data-info="Total do mês = contas fixas do ciclo + faturas dos cartões em SEK. As compras individuais não somam aqui — a fatura já representa elas (sem dupla contagem). Se a fatura digitada de um cartão estiver zerada e houver compras reais, o total usa a fatura estimada pelas compras, com selo (estimada); digite a fatura no ✏️ quando fechar. Previsão até o próximo salário = falta pagar + média diária de compras reais do ciclo × dias restantes: é estimativa pelo ritmo atual, não promessa. Nubank em R$ nunca entra em nenhuma conta final — é só das férias no Brasil.">i</button>
+    <div class="card resumo resumo-fixas">
+      <div class="resumo-topo">
+        <div class="resumo-total-box">
+          <span class="resumo-rotulo">Total do mês</span>
+          <strong id="mes-total" class="resumo-total">0 kr</strong>
+        </div>
+        <button type="button" class="btn-info" aria-label="Informações" data-info="Total do mês = contas fixas do ciclo + faturas dos cartões em SEK. As compras individuais não somam aqui — a fatura já representa elas (sem dupla contagem). Se a fatura digitada de um cartão estiver zerada e houver compras reais, o total usa a fatura estimada pelas compras, com selo (estimada); digite a fatura no ✏️ quando fechar. Previsão até o próximo salário = falta pagar + média diária de compras reais do ciclo × dias restantes: é estimativa pelo ritmo atual, não promessa. Nubank em R$ nunca entra em nenhuma conta final — é só das férias no Brasil.">i</button>
+      </div>
+      <div class="resumo-falta" id="mes-falta-linha">
+        <span id="mes-falta-rotulo">Falta pagar no mês</span>
+        <strong id="mes-falta" class="amarelo">0 kr</strong>
+      </div>
+      <div class="resumo-grupo">
+        <div class="resumo-linha"><span>Fixas</span><strong id="fixas-total">0 kr</strong></div>
+        <div class="resumo-detalhe" id="fixas-detalhe"></div>
+        <div class="resumo-linha"><span>Cartões <small>(SEK)</small></span><strong id="mes-cartoes">0 kr</strong></div>
+        <div class="resumo-detalhe" id="mes-cartoes-detalhe"></div>
+        <div class="resumo-linha" id="mes-previsao-linha"><span>Previsão até o próximo salário</span><strong id="mes-previsao">0 kr</strong></div>
+        <div class="resumo-linha" id="mes-brl-linha" style="display:none"><span>Nubank — fora das contas <small>(R$)</small></span><strong id="mes-brl">R$ 0</strong></div>
+      </div>
       <div class="barra"><div id="fixas-barra"></div></div>
-      <div id="fixas-progresso-txt" class="muted"></div>
+      <div class="resumo-progresso">
+        <span id="fixas-progresso-txt" class="muted"></span>
+        <strong id="fixas-progresso-pct" class="muted"></strong>
+      </div>
     </div>
     <ul id="lista-fixas" class="lista"></ul>
     <button id="btn-add-fixa" class="btn secundario so-editor">+ Adicionar conta fixa</button>

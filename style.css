@@ -266,3 +266,32 @@ input,select{min-height:44px;border-radius:12px}
 .grafico-evolucao-svg{width:100%;height:auto;display:block}
 .evolucao-valor{fill:var(--texto);font-size:10px;font-weight:700}
 .evolucao-rotulo{fill:var(--muted);font-size:11px}
+
+/* Cabeçalho + resumo das Fixas organizados, tudo no esquadro */
+.topo-titulo{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#selo-leitura{display:flex;align-items:center;gap:8px;flex:none}
+#ciclo-info{margin-top:8px;line-height:1.4}
+.ciclo-titulo{color:var(--texto);font-size:19px;font-weight:700;letter-spacing:-.2px}
+.ciclo-datas{color:var(--muted);font-size:14px;margin-top:2px;white-space:nowrap}
+.ciclo-datas strong{color:var(--texto)}
+#heartbeat-topo{margin-top:8px;font-size:12.5px}
+.resumo-fixas{padding:18px 16px 14px}
+.resumo-topo{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.resumo-total-box{min-width:0}
+.resumo-rotulo{display:block;color:var(--muted);font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.6px}
+.resumo-total{display:block;font-size:34px;font-weight:800;letter-spacing:-.5px;white-space:nowrap;margin-top:2px}
+.resumo-topo .btn-info{margin-top:2px}
+.resumo-falta{display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+  margin-top:12px;padding:10px 12px;border:1px solid var(--borda);border-radius:12px;background:var(--card2)}
+.resumo-falta span{color:var(--muted);font-size:14px}
+.resumo-falta strong{font-size:18px;white-space:nowrap}
+.resumo-falta.tudo-pago{border-color:var(--verde)}
+.resumo-falta.tudo-pago span{color:var(--verde);font-weight:700;font-size:15px}
+.resumo-grupo{margin-top:8px}
+.resumo-grupo .resumo-linha{padding:7px 0 1px}
+.resumo-grupo .resumo-linha span small{font-size:12px}
+.resumo-grupo .resumo-linha strong{font-size:16px}
+.resumo-detalhe{color:var(--muted);font-size:12.5px;padding:0 0 5px;text-align:right;white-space:nowrap}
+.resumo-fixas .barra{margin:14px 0 8px}
+.resumo-progresso{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.resumo-progresso strong{white-space:nowrap}

@@ -1044,10 +1044,10 @@ function renderTopo() {
   var c = cicloAtual();
   var meses = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
   document.getElementById('ciclo-info').innerHTML =
-    '<strong style="font-size:1.15rem">Ciclo de ' + meses[c.inicio.getMonth()] + '</strong>' +
-    ' <span class="muted">(salário de ' + meses[c.inicio.getMonth()] + ')</span><br>' +
-    fmtData(c.inicio) + ' → ' + fmtData(c.proximo) + ' · próximo salário em <strong>' +
-    c.diasRestantes + (c.diasRestantes === 1 ? ' dia' : ' dias') + '</strong>';
+    '<div class="ciclo-titulo">Ciclo de ' + meses[c.inicio.getMonth()] + '</div>' +
+    '<div class="ciclo-datas">' + fmtData(c.inicio) + ' → ' + fmtData(c.proximo) +
+    ' · próximo salário em <strong>' + c.diasRestantes +
+    (c.diasRestantes === 1 ? ' dia' : ' dias') + '</strong></div>';
   return c;
 }
 
@@ -1318,16 +1318,42 @@ function renderFixas() {
     lista.appendChild(li);
   });
 
+  /* Resumo enxuto: cada valor aparece uma vez; linha zerada some e
+     "tudo pago" substitui os zeros repetidos. */
+  function detalhePago(totalGrupo, pagoGrupo) {
+    var faltaGrupo = totalGrupo - pagoGrupo;
+    if (totalGrupo <= 0) return '';
+    if (faltaGrupo <= 0) return 'tudo pago ✓';
+    if (pagoGrupo <= 0) return 'nada pago ainda';
+    return 'pago ' + fmtValor(pagoGrupo, 'SEK') + ' · falta ' + fmtValor(faltaGrupo, 'SEK');
+  }
   document.getElementById('fixas-total').textContent = fmtValor(total, 'SEK');
-  document.getElementById('fixas-pago').textContent = fmtValor(totalPago, 'SEK');
-  document.getElementById('fixas-falta').textContent = fmtValor(total - totalPago, 'SEK');
+  var detFixas = document.getElementById('fixas-detalhe');
+  detFixas.textContent = detalhePago(total, totalPago);
+  detFixas.style.display = detFixas.textContent ? '' : 'none';
   var tc = totaisCartoes(ciclo);
   document.getElementById('mes-cartoes').textContent = fmtValor(tc.sek, 'SEK') + (tc.sekEstimada ? ' (estimada)' : '');
+  var detCartoes = document.getElementById('mes-cartoes-detalhe');
+  detCartoes.textContent = detalhePago(tc.sek, tc.sekPago);
+  detCartoes.style.display = detCartoes.textContent ? '' : 'none';
   document.getElementById('mes-total').textContent = fmtValor(total + tc.sek, 'SEK');
   var faltaMes = (total - totalPago) + (tc.sek - tc.sekPago);
-  document.getElementById('mes-falta').textContent = fmtValor(faltaMes, 'SEK');
+  var faltaEl = document.getElementById('mes-falta');
+  var faltaLinha = document.getElementById('mes-falta-linha');
+  if (faltaMes <= 0) {
+    document.getElementById('mes-falta-rotulo').textContent = 'Tudo pago ✓';
+    faltaEl.textContent = '';
+    faltaLinha.classList.add('tudo-pago');
+  } else {
+    document.getElementById('mes-falta-rotulo').textContent = 'Falta pagar no mês';
+    faltaEl.textContent = fmtValor(faltaMes, 'SEK');
+    faltaLinha.classList.remove('tudo-pago');
+  }
   var prev = previsaoMes(ciclo, faltaMes);
-  document.getElementById('mes-previsao').textContent = fmtValor(prev.valor, 'SEK');
+  /* Previsão só aparece se acrescenta informação (não repete falta/zero). */
+  var mostrarPrev = prev.valor > 0.005 && Math.abs(prev.valor - faltaMes) > 0.005;
+  document.getElementById('mes-previsao').textContent = mostrarPrev ? fmtValor(prev.valor, 'SEK') : '';
+  document.getElementById('mes-previsao-linha').style.display = mostrarPrev ? '' : 'none';
   var linhaBrl = document.getElementById('mes-brl-linha');
   linhaBrl.style.display = tc.brl > 0 ? '' : 'none';
   document.getElementById('mes-brl').textContent = fmtValor(tc.brl, 'BRL') +
@@ -1335,7 +1361,8 @@ function renderFixas() {
   var pct = total > 0 ? Math.round(totalPago / total * 100) : 0;
   document.getElementById('fixas-barra').style.width = pct + '%';
   document.getElementById('fixas-progresso-txt').textContent =
-    qtdPagas + ' de ' + qtdDevidas + ' contas pagas neste ciclo (' + pct + '% do valor)';
+    qtdPagas + ' de ' + qtdDevidas + ' contas pagas neste ciclo';
+  document.getElementById('fixas-progresso-pct').textContent = pct + '%';
   aplicarPermissoes();
 }
 
