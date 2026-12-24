@@ -24,6 +24,7 @@ function estadoInicial() {
     }),
     valoresVariaveisPorCiclo: {}, /* { ciclo: { fixaId: valorInformado } } */
     pagosPorCiclo: {}, /* { '2026-12-22': { fixaId: true } } */
+    cartoesPagosPorCiclo: {}, /* { ciclo: { cartaoId: true } } */
     cartoes: [
       { id: 'amex', nome: 'SAS Amex Premium', tipo: 'credito', moeda: 'SEK', fatura: 0, vencimento: null },
       { id: 'klarna', nome: 'Klarna Crédito', tipo: 'credito', moeda: 'SEK', fatura: 0, vencimento: null },
@@ -33,7 +34,7 @@ function estadoInicial() {
     parcelados: [
       { id: uid(), nome: 'Notebook', valorMes: 0, parcelaAtual: 0, parcelaTotal: 12 }
     ],
-    compras: [], /* {id, data, loja, valor, moeda, cartaoId, origem} */
+    compras: [], /* {id, data, loja, valor, moeda, cartaoId, origem, setor, descricao} */
     poupancas: [
       { id: uid(), nome: 'Emergência', meta: 0, guardado: 0, aporteMensal: 0 },
       { id: uid(), nome: 'PC gamer', meta: 0, guardado: 0, aporteMensal: 0 }
@@ -75,7 +76,63 @@ try {
   estado.cartoes.forEach(function (c) {
     if (!c.tipo) c.tipo = (c.id === 'swedbank' || /débito|debito/i.test(c.nome)) ? 'debito' : 'credito';
   });
+  if (!estado.cartoesPagosPorCiclo) estado.cartoesPagosPorCiclo = {};
+  if (!estado.compras) estado.compras = [];
+  estado.compras.forEach(function (c) {
+    if (c.setor === undefined) c.setor = null;
+    if (c.descricao === undefined) c.descricao = '';
+  });
 })();
+
+var SETORES = ['Mercado','Restaurante','Lazer','Roupas','Carro e gasolina','Saúde','Casa','Assinaturas','Outros'];
+var CORES_SETOR = {
+  'Mercado':'#34c759','Restaurante':'#ff9f0a','Lazer':'#bf5af2','Roupas':'#ff6482',
+  'Carro e gasolina':'#0a84ff','Saúde':'#64d2ff','Casa':'#ffd60a','Assinaturas':'#5e5ce6',
+  'Outros':'#98989f','Sem setor':'#48484f'
+};
+function sugerirSetor(texto) {
+  var t = String(texto || '').toLowerCase();
+  var mapa = [
+    [/mercado|ica|coop|willys|hemköp|hemkop|lidl|supermercado|energético|energetico|café|cafe/, 'Mercado'],
+    [/restaurante|pizza|burger|hambúrguer|hamburguer|lanche|sushi|kebab|mcdonald|bar\b/, 'Restaurante'],
+    [/gasolina|combustível|combustivel|diesel|pedágio|pedagio|estacionamento|oficina|pneu/, 'Carro e gasolina'],
+    [/roupa|camiseta|tênis|tenis|calça|calca|vestido|jaqueta|sapato/, 'Roupas'],
+    [/cinema|jogo|game|playstation|steam|show|teatro|boliche/, 'Lazer'],
+    [/farmácia|farmacia|remédio|remedio|médico|medico|dentista|vitamina/, 'Saúde'],
+    [/netflix|spotify|assinatura|hbo|disney|youtube|chatgpt|icloud/, 'Assinaturas'],
+    [/casa|móvel|movel|ferramenta|limpeza|ikea|construção|construcao/, 'Casa']
+  ];
+  for (var i = 0; i < mapa.length; i++) if (mapa[i][0].test(t)) return mapa[i][1];
+  return 'Outros';
+}
+function enviarClassificacao(compra) {
+  if (!estado.config.url || !estado.config.senha) return;
+  fetch(estado.config.url, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ segredo: estado.config.senha, acao: 'classificar',
+      id: compra.id, descricao: compra.descricao || '', setor: compra.setor || '' })
+  }).catch(function () { /* fire-and-forget */ });
+}
+function classificarCompra(compra, setor, descricao) {
+  compra.setor = setor;
+  if (descricao !== undefined) compra.descricao = descricao;
+  salvar(); renderCompras(); enviarClassificacao(compra);
+}
+function cartoesPagosDoCiclo(chave) {
+  if (!estado.cartoesPagosPorCiclo) estado.cartoesPagosPorCiclo = {};
+  if (!estado.cartoesPagosPorCiclo[chave]) estado.cartoesPagosPorCiclo[chave] = {};
+  return estado.cartoesPagosPorCiclo[chave];
+}
+function totaisCartoes(ciclo) {
+  var pagos = cartoesPagosDoCiclo(ciclo.chave);
+  var r = { sek: 0, sekPago: 0, brl: 0, brlPago: 0 };
+  estado.cartoes.forEach(function (c) {
+    var v = Number(c.fatura) || 0;
+    if (c.moeda === 'BRL') { r.brl += v; if (pagos[c.id]) r.brlPago += v; }
+    else { r.sek += v; if (pagos[c.id]) r.sekPago += v; }
+  });
+  return r;
+}
 
 function salvar() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(estado)); } catch (e) { /* sem espaço */ }
@@ -268,6 +325,15 @@ function renderFixas() {
   document.getElementById('fixas-total').textContent = fmtValor(total, 'SEK');
   document.getElementById('fixas-pago').textContent = fmtValor(totalPago, 'SEK');
   document.getElementById('fixas-falta').textContent = fmtValor(total - totalPago, 'SEK');
+  var tc = totaisCartoes(ciclo);
+  document.getElementById('mes-cartoes').textContent = fmtValor(tc.sek, 'SEK');
+  document.getElementById('mes-total').textContent = fmtValor(total + tc.sek, 'SEK');
+  document.getElementById('mes-falta').textContent =
+    fmtValor((total - totalPago) + (tc.sek - tc.sekPago), 'SEK');
+  var linhaBrl = document.getElementById('mes-brl-linha');
+  linhaBrl.style.display = tc.brl > 0 ? '' : 'none';
+  document.getElementById('mes-brl').textContent = fmtValor(tc.brl, 'BRL') +
+    (tc.brlPago >= tc.brl && tc.brl > 0 ? ' · pago ✓' : tc.brlPago > 0 ? ' · pago ' + fmtValor(tc.brlPago, 'BRL') : '');
   var pct = total > 0 ? Math.round(totalPago / total * 100) : 0;
   document.getElementById('fixas-barra').style.width = pct + '%';
   document.getElementById('fixas-progresso-txt').textContent =
@@ -307,6 +373,13 @@ function comprasDoCiclo(cartaoId, ciclo) {
 
 function renderCartoes() {
   var ciclo = cicloAtual();
+  var pagosCartao = cartoesPagosDoCiclo(ciclo.chave);
+  var tc = totaisCartoes(ciclo);
+  document.getElementById('cartoes-total').textContent = fmtValor(tc.sek, 'SEK');
+  document.getElementById('cartoes-pago').textContent = fmtValor(tc.sekPago, 'SEK');
+  document.getElementById('cartoes-falta').textContent = fmtValor(tc.sek - tc.sekPago, 'SEK');
+  document.getElementById('cartoes-brl-linha').style.display = tc.brl > 0 ? '' : 'none';
+  document.getElementById('cartoes-brl').textContent = fmtValor(tc.brl, 'BRL');
   var wrap = document.getElementById('lista-cartoes');
   wrap.innerHTML = '';
 
@@ -314,17 +387,28 @@ function renderCartoes() {
     var card = document.createElement('div');
     card.className = 'card';
 
+    var pagoCartao = !!pagosCartao[cartao.id];
+    if (pagoCartao) card.classList.add('pago');
     var cab = document.createElement('div');
     cab.className = 'cartao-cab';
+    var tickC = document.createElement('button');
+    tickC.className = 'tick' + (pagoCartao ? ' marcado' : '');
+    tickC.textContent = pagoCartao ? '✓' : '';
+    tickC.setAttribute('aria-label', pagoCartao ? 'Desmarcar fatura ' + cartao.nome : 'Marcar fatura ' + cartao.nome + ' como paga');
+    tickC.addEventListener('click', function () {
+      if (pagosCartao[cartao.id]) delete pagosCartao[cartao.id]; else pagosCartao[cartao.id] = true;
+      salvar(); renderCartoes(); renderFixas();
+    });
     var h = document.createElement('h2'); h.textContent = cartao.nome;
-    var moeda = document.createElement('span'); moeda.className = 'moeda'; moeda.textContent = cartao.moeda;
-    cab.appendChild(h); cab.appendChild(moeda);
+    var moeda = document.createElement('span'); moeda.className = 'moeda';
+    moeda.textContent = cartao.moeda + (pagoCartao ? ' · pago ✓' : ' · a pagar');
+    cab.appendChild(tickC); cab.appendChild(h); cab.appendChild(moeda);
     card.appendChild(cab);
 
     var campos = document.createElement('div');
     campos.className = 'campos';
     campos.appendChild(campoNumero('Fatura atual', cartao.fatura, function (v) {
-      cartao.fatura = v; salvar(); renderCartoes();
+      cartao.fatura = v; salvar(); renderCartoes(); renderFixas();
     }));
     campos.appendChild(campoNumero('Vencimento (dia)', cartao.vencimento || '', function (v) {
       cartao.vencimento = (v >= 1 && v <= 31) ? Math.round(v) : null; salvar(); renderCartoes();
@@ -449,24 +533,35 @@ function sincronizar() {
       return;
     }
     var existentes = {};
-    estado.compras.forEach(function (c) { existentes[c.id] = true; });
-    var novas = 0;
+    estado.compras.forEach(function (c) { existentes[c.id] = c; });
+    var novas = 0, atualizadas = 0;
     dados.compras.forEach(function (c) {
-      if (!c.id || existentes[c.id]) return;
+      if (!c.id) return;
+      var local = existentes[String(c.id)];
+      if (local) {
+        /* classificação vinda do script (WhatsApp/IA) vence a local */
+        if (c.setor && c.setor !== local.setor) { local.setor = c.setor; atualizadas++; }
+        if (c.descricao && c.descricao !== local.descricao) { local.descricao = c.descricao; atualizadas++; }
+        return;
+      }
       var cartaoId = mapearCartao(c.cartao);
       if (!cartaoId) return; /* cartão desconhecido: ignora (ex.: Klarna débito) */
-      estado.compras.push({
+      var nova = {
         id: String(c.id), data: c.data, loja: c.loja || 'Compra',
         valor: Number(c.valor) || 0, moeda: c.moeda || 'SEK',
-        cartaoId: cartaoId, origem: 'applepay'
-      });
-      existentes[c.id] = true;
+        cartaoId: cartaoId, origem: 'applepay',
+        setor: c.setor || null, descricao: c.descricao || ''
+      };
+      estado.compras.push(nova);
+      existentes[nova.id] = nova;
       novas++;
     });
     salvar(); renderCartoes(); renderCompras();
-    status.textContent = novas === 0
+    status.textContent = (novas === 0 && atualizadas === 0)
       ? 'Tudo já estava sincronizado (' + dados.compras.length + ' compras no script).'
-      : novas + (novas === 1 ? ' compra nova importada.' : ' compras novas importadas.');
+      : [novas ? novas + (novas === 1 ? ' compra nova' : ' compras novas') : '',
+         atualizadas ? atualizadas + ' classificação(ões) atualizada(s)' : '']
+        .filter(Boolean).join(' · ') + '.';
   }).catch(function () {
     status.textContent = 'Não consegui falar com o script. Confira a URL, a implantação (acesso: qualquer pessoa) e a internet.';
   });
@@ -495,11 +590,11 @@ document.getElementById('btn-add-compra').addEventListener('click', function () 
   var cartao = estado.cartoes.filter(function (c) { return c.id === cartaoId; })[0];
   estado.compras.push({
     id: 'manual-' + uid(), data: new Date().toISOString(), loja: loja,
-    valor: valor, moeda: cartao ? cartao.moeda : 'SEK', cartaoId: cartaoId, origem: 'manual'
+    valor: valor, moeda: cartao ? cartao.moeda : 'SEK', cartaoId: cartaoId, origem: 'manual', setor: null, descricao: ''
   });
   document.getElementById('compra-loja').value = '';
   document.getElementById('compra-valor').value = '';
-  salvar(); renderCartoes();
+  salvar(); renderCartoes(); renderCompras();
 });
 
 document.getElementById('btn-salvar-cfg').addEventListener('click', function () {
@@ -534,6 +629,12 @@ document.getElementById('importar-arquivo').addEventListener('change', function 
       var dados = JSON.parse(leitor.result);
       if (!dados || dados.versao !== 1) throw new Error('formato');
       estado = dados;
+      if (!estado.cartoesPagosPorCiclo) estado.cartoesPagosPorCiclo = {};
+      if (!estado.valoresVariaveisPorCiclo) estado.valoresVariaveisPorCiclo = {};
+      (estado.compras || []).forEach(function (c) {
+        if (c.setor === undefined) c.setor = null;
+        if (c.descricao === undefined) c.descricao = '';
+      });
       salvar(); renderTudo();
       alert('Backup importado.');
     } catch (e) {
@@ -586,10 +687,109 @@ function renderCompras() {
       li.querySelector('.nome').textContent = c.loja || 'Compra';
       li.querySelector('.sub').textContent = nomeDoCartao(c.cartaoId) + ' · ' +
         d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) +
-        (c.origem === 'applepay' ? ' · Apple Pay' : '');
+        (c.origem === 'applepay' ? ' · Apple Pay' : '') +
+        ' · ' + (c.setor || 'sem setor') + (c.descricao ? ' · “' + c.descricao + '”' : '');
       li.querySelector('strong').textContent = fmtValor(c.valor, c.moeda || 'SEK');
       ul.appendChild(li);
     });
+  });
+  renderFila(doCiclo);
+  renderGraficoSetores(doCiclo);
+}
+
+function renderFila(doCiclo) {
+  var pendentes = doCiclo.filter(function (c) { return !c.setor; });
+  document.getElementById('fila-titulo').textContent =
+    'Aguardando classificação (' + pendentes.length + ')';
+  document.getElementById('card-fila').style.display = pendentes.length ? '' : 'none';
+  var wrap = document.getElementById('lista-fila');
+  wrap.innerHTML = '';
+  pendentes.forEach(function (c) {
+    var item = document.createElement('div');
+    item.className = 'fila-item';
+    var cab = document.createElement('div');
+    cab.className = 'resumo-linha';
+    cab.innerHTML = '<span class="nome"></span><strong></strong>';
+    cab.querySelector('.nome').textContent = (c.loja || 'Compra') + ' · ' + nomeDoCartao(c.cartaoId);
+    cab.querySelector('strong').textContent = fmtValor(c.valor, c.moeda || 'SEK');
+    item.appendChild(cab);
+    var input = document.createElement('input');
+    input.type = 'text'; input.placeholder = 'O que foi? Ex.: cigarro, energético, roupas…';
+    input.value = c.descricao || '';
+    item.appendChild(input);
+    var sugestao = document.createElement('div');
+    sugestao.className = 'muted';
+    item.appendChild(sugestao);
+    var chips = document.createElement('div');
+    chips.className = 'chips';
+    SETORES.forEach(function (setor) {
+      var chip = document.createElement('button');
+      chip.className = 'chip'; chip.textContent = setor;
+      chip.style.borderColor = CORES_SETOR[setor];
+      chip.addEventListener('click', function () {
+        classificarCompra(c, setor, input.value.trim());
+      });
+      chips.appendChild(chip);
+    });
+    item.appendChild(chips);
+    function atualizarSugestao() {
+      var sug = sugerirSetor(input.value + ' ' + (c.loja || ''));
+      sugestao.textContent = input.value.trim() ? 'Sugestão: ' + sug + ' (toque no chip pra confirmar)' : '';
+      chips.querySelectorAll('.chip').forEach(function (ch) {
+        ch.classList.toggle('sugerido', ch.textContent === sug && !!input.value.trim());
+      });
+    }
+    input.addEventListener('input', atualizarSugestao);
+    atualizarSugestao();
+    wrap.appendChild(item);
+  });
+}
+
+function renderGraficoSetores(doCiclo) {
+  var porSetor = {}, totalSek = 0, totalBrl = 0;
+  doCiclo.forEach(function (c) {
+    var v = Number(c.valor) || 0;
+    if (c.moeda === 'BRL') { totalBrl += v; return; }
+    var chave = c.setor || 'Sem setor';
+    porSetor[chave] = (porSetor[chave] || 0) + v;
+    totalSek += v;
+  });
+  var entradas = Object.keys(porSetor).map(function (k) { return [k, porSetor[k]]; })
+    .sort(function (a, b) { return b[1] - a[1]; });
+  var graf = document.getElementById('grafico-setores');
+  var leg = document.getElementById('legenda-setores');
+  document.getElementById('setores-brl').textContent =
+    totalBrl > 0 ? 'Nubank fora do gráfico: ' + fmtValor(totalBrl, 'BRL') + ' neste ciclo.' : '';
+  if (!entradas.length || totalSek <= 0) {
+    graf.innerHTML = '<p class="muted">Sem compras em SEK neste ciclo ainda.</p>';
+    leg.innerHTML = ''; return;
+  }
+  /* Donut SVG */
+  var R = 70, C = 2 * Math.PI * R, acumulado = 0, circulos = '';
+  entradas.forEach(function (e) {
+    var frac = e[1] / totalSek;
+    circulos += '<circle cx="90" cy="90" r="' + R + '" fill="none" stroke="' + (CORES_SETOR[e[0]] || '#98989f') +
+      '" stroke-width="26" stroke-dasharray="' + (frac * C) + ' ' + C +
+      '" stroke-dashoffset="' + (-acumulado * C) + '" transform="rotate(-90 90 90)"/>';
+    acumulado += frac;
+  });
+  graf.innerHTML = '<svg viewBox="0 0 180 180" class="donut" role="img" aria-label="Gráfico de setores">' +
+    circulos +
+    '<text x="90" y="86" text-anchor="middle" class="donut-total">' + fmtValor(totalSek, 'SEK') + '</text>' +
+    '<text x="90" y="106" text-anchor="middle" class="donut-sub">no ciclo</text></svg>';
+  leg.innerHTML = '';
+  entradas.forEach(function (e) {
+    var pct = Math.round(e[1] / totalSek * 100);
+    var linha = document.createElement('div');
+    linha.className = 'setor-linha';
+    linha.innerHTML = '<span class="ponto"></span><span class="setor-nome"></span>' +
+      '<span class="setor-barra"><span></span></span><strong></strong>';
+    linha.querySelector('.ponto').style.background = CORES_SETOR[e[0]] || '#98989f';
+    linha.querySelector('.setor-nome').textContent = e[0];
+    var barra = linha.querySelector('.setor-barra span');
+    barra.style.width = pct + '%'; barra.style.background = CORES_SETOR[e[0]] || '#98989f';
+    linha.querySelector('strong').textContent = fmtValor(e[1], 'SEK') + ' · ' + pct + '%';
+    leg.appendChild(linha);
   });
 }
 

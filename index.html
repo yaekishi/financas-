@@ -25,7 +25,12 @@
     <div class="card resumo">
       <div class="resumo-linha"><span>Total das fixas</span><strong id="fixas-total">0 kr</strong></div>
       <div class="resumo-linha"><span>Já pago</span><strong id="fixas-pago" class="verde">0 kr</strong></div>
-      <div class="resumo-linha"><span>Falta pagar</span><strong id="fixas-falta" class="amarelo">0 kr</strong></div>
+      <div class="resumo-linha"><span>Falta pagar (fixas)</span><strong id="fixas-falta" class="amarelo">0 kr</strong></div>
+      <div class="resumo-linha"><span>Cartões (faturas SEK)</span><strong id="mes-cartoes">0 kr</strong></div>
+      <div class="resumo-linha total-mes"><span>TOTAL DO MÊS</span><strong id="mes-total">0 kr</strong></div>
+      <div class="resumo-linha"><span>Falta pagar no mês</span><strong id="mes-falta" class="amarelo">0 kr</strong></div>
+      <div class="resumo-linha" id="mes-brl-linha" style="display:none"><span>Nubank à parte (R$)</span><strong id="mes-brl">R$ 0</strong></div>
+      <p class="muted">Total do mês = contas fixas do ciclo + faturas dos cartões em SEK. As compras individuais não somam aqui — a fatura já representa elas (sem dupla contagem). Nubank em R$ fica à parte.</p>
       <div class="barra"><div id="fixas-barra"></div></div>
       <div id="fixas-progresso-txt" class="muted"></div>
     </div>
@@ -35,6 +40,13 @@
 
   <!-- ABA CARTÕES -->
   <section id="aba-cartoes" class="aba">
+    <div class="card resumo">
+      <div class="resumo-linha"><span>Faturas SEK do ciclo</span><strong id="cartoes-total">0 kr</strong></div>
+      <div class="resumo-linha"><span>Já pago</span><strong id="cartoes-pago" class="verde">0 kr</strong></div>
+      <div class="resumo-linha"><span>Falta pagar</span><strong id="cartoes-falta" class="amarelo">0 kr</strong></div>
+      <div class="resumo-linha" id="cartoes-brl-linha" style="display:none"><span>Nubank à parte (R$)</span><strong id="cartoes-brl">R$ 0</strong></div>
+      <p class="muted">Ticke cada cartão quando pagar a fatura. Isso entra no TOTAL DO MÊS da aba Fixas.</p>
+    </div>
     <div id="lista-cartoes"></div>
 
     <div class="card">
@@ -62,6 +74,17 @@
       <p class="muted">O app identifica sozinho: Amex, Klarna Crédito e Nubank são crédito; Swedbank é débito. Compras do Apple Pay entram ao sincronizar (automático ao abrir, se a Config estiver preenchida).</p>
       <button id="btn-sync2" class="btn primario">Sincronizar agora</button>
       <p id="sync-status2" class="muted"></p>
+    </div>
+    <div class="card" id="card-fila">
+      <h2 id="fila-titulo">Aguardando classificação (0)</h2>
+      <p class="muted">Diga o que foi e toque no setor — ou responda no WhatsApp que a classificação volta sincronizada.</p>
+      <div id="lista-fila"></div>
+    </div>
+    <div class="card">
+      <h2>Setores do ciclo</h2>
+      <div id="grafico-setores"></div>
+      <div id="legenda-setores"></div>
+      <p class="muted" id="setores-brl"></p>
     </div>
     <div class="card"><h2>Crédito</h2><ul id="lista-compras-credito" class="lista"></ul></div>
     <div class="card"><h2>Débito</h2><ul id="lista-compras-debito" class="lista"></ul></div>

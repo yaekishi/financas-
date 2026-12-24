@@ -83,3 +83,25 @@ input:focus,select:focus{outline:2px solid var(--azul); outline-offset:0}
 li.fora-do-ciclo { opacity: .45; }
 li.fora-do-ciclo .tick { opacity: .4; }
 .aviso-valor { color: #f5c542; font-size: .85rem; margin: 6px 0 2px; }
+
+.total-mes{border-top:1px solid var(--borda); margin-top:6px; padding-top:10px; font-size:17px}
+.total-mes span{color:var(--texto); font-weight:700}
+.card.pago{opacity:.6}
+.cartao-cab{align-items:center}
+.cartao-cab h2{flex:1}
+.chips{display:flex; flex-wrap:wrap; gap:7px; margin-top:9px}
+.chip{background:var(--card2); color:var(--texto); border:1.5px solid var(--borda);
+  border-radius:99px; padding:8px 13px; font-size:14px; font-weight:600; cursor:pointer; font-family:inherit}
+.chip.sugerido{background:var(--azul); border-color:var(--azul); color:#fff}
+.chip:active{opacity:.7}
+.fila-item{border-top:1px solid var(--borda); padding:12px 0}
+.fila-item:first-of-type{border-top:none}
+.donut{display:block; width:190px; height:190px; margin:4px auto 10px}
+.donut-total{fill:var(--texto); font-size:16px; font-weight:700}
+.donut-sub{fill:var(--muted); font-size:12px}
+.setor-linha{display:flex; align-items:center; gap:8px; padding:6px 0; font-size:14px}
+.setor-linha .ponto{flex:0 0 auto; width:11px; height:11px; border-radius:50%}
+.setor-nome{flex:0 0 118px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.setor-barra{flex:1; background:var(--card2); border-radius:99px; height:9px; overflow:hidden}
+.setor-barra span{display:block; height:100%; border-radius:99px; transition:width .35s ease}
+.setor-linha strong{flex:0 0 auto; font-size:13px}
