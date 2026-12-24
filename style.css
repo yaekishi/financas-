@@ -245,3 +245,6 @@ input,select{min-height:44px;border-radius:12px}
 .cartao-nome-btn:active{opacity:.7}
 #lista-compras-cartao{margin-top:10px}
 #lista-compras-cartao li strong{white-space:nowrap}
+.cartao-nome-btn{overflow:hidden}
+.cartao-nome-btn h2{flex:0 1 auto}
+.cartao-cab .moeda{flex:none;margin-left:8px}
