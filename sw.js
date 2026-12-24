@@ -1,14 +1,14 @@
 'use strict';
 /* Cache offline do app. Ao publicar uma versão nova, aumente o número da versão. */
-var CACHE = 'financas-novo-v1';
+var CACHE = 'financas-novo-v2';
 var ARQUIVOS = [
   './',
   'index.html',
   'style.css',
   'app.js',
   'manifest.webmanifest',
-  'icon.png',
-  'icon-180.png'
+  'image.png',
+  'image.png'
 ];
 
 self.addEventListener('install', function (ev) {
