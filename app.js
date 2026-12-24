@@ -34,6 +34,10 @@ function estadoInicial() {
       { id: uid(), nome: 'Notebook', valorMes: 0, parcelaAtual: 0, parcelaTotal: 12 }
     ],
     compras: [], /* {id, data, loja, valor, moeda, cartaoId, origem} */
+    poupancas: [
+      { id: uid(), nome: 'Emergência', meta: 0, guardado: 0, aporteMensal: 0 },
+      { id: uid(), nome: 'PC gamer', meta: 0, guardado: 0, aporteMensal: 0 }
+    ],
     config: { url: '', senha: '' }
   };
 }
@@ -64,6 +68,10 @@ try {
     }
   });
   estado.fixas = novas;
+  if (!estado.poupancas) estado.poupancas = [
+    { id: 'poup-emergencia', nome: 'Emergência', meta: 0, guardado: 0, aporteMensal: 0 },
+    { id: 'poup-pc', nome: 'PC gamer', meta: 0, guardado: 0, aporteMensal: 0 }
+  ];
   estado.cartoes.forEach(function (c) {
     if (!c.tipo) c.tipo = (c.id === 'swedbank' || /débito|debito/i.test(c.nome)) ? 'debito' : 'credito';
   });
@@ -402,6 +410,10 @@ function renderCartoes() {
   var select = document.getElementById('compra-cartao');
   var atual = select.value;
   select.innerHTML = '';
+  if (!estado.poupancas) estado.poupancas = [
+    { id: 'poup-emergencia', nome: 'Emergência', meta: 0, guardado: 0, aporteMensal: 0 },
+    { id: 'poup-pc', nome: 'PC gamer', meta: 0, guardado: 0, aporteMensal: 0 }
+  ];
   estado.cartoes.forEach(function (c) {
     var opt = document.createElement('option');
     opt.value = c.id; opt.textContent = c.nome;
@@ -579,9 +591,60 @@ function renderCompras() {
   });
 }
 
+function renderPoupancas() {
+  var wrap = document.getElementById('lista-poupancas');
+  wrap.innerHTML = '';
+  var totGuardado = 0, totAporte = 0;
+  estado.poupancas.forEach(function (p) {
+    totGuardado += Number(p.guardado) || 0;
+    totAporte += Number(p.aporteMensal) || 0;
+    var meta = Number(p.meta) || 0, guardado = Number(p.guardado) || 0;
+    var falta = Math.max(0, meta - guardado);
+    var pct = meta > 0 ? Math.min(100, Math.round(guardado / meta * 100)) : 0;
+    var meses = (falta > 0 && p.aporteMensal > 0) ? Math.ceil(falta / p.aporteMensal) : null;
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = '<div class="resumo-linha"><strong class="nome"></strong><strong class="pct"></strong></div>' +
+      '<div class="barra"><div></div></div><div class="muted info"></div><div class="campos"></div>';
+    card.querySelector('.nome').textContent = p.nome;
+    card.querySelector('.pct').textContent = meta > 0 ? pct + '%' : '';
+    card.querySelector('.barra div').style.width = pct + '%';
+    card.querySelector('.info').textContent =
+      fmtValor(guardado, 'SEK') + (meta > 0 ? ' de ' + fmtValor(meta, 'SEK') + ' · faltam ' + fmtValor(falta, 'SEK') : ' guardados · defina a meta') +
+      (meses !== null ? ' · no ritmo atual, ~' + meses + (meses === 1 ? ' mês' : ' meses') : '') +
+      (meta > 0 && falta === 0 ? ' · meta atingida 🎉' : '');
+    var campos = card.querySelector('.campos');
+    campos.appendChild(campoNumero('Meta (kr)', p.meta, function (v) { p.meta = v; salvar(); renderPoupancas(); }));
+    campos.appendChild(campoNumero('Guardado (kr)', p.guardado, function (v) { p.guardado = v; salvar(); renderPoupancas(); }));
+    campos.appendChild(campoNumero('Aporte/mês (kr)', p.aporteMensal, function (v) { p.aporteMensal = v; salvar(); renderPoupancas(); }));
+    var aportar = document.createElement('button');
+    aportar.className = 'btn primario';
+    aportar.textContent = 'Aportar neste ciclo' + (p.aporteMensal ? ' (' + fmtValor(p.aporteMensal, 'SEK') + ')' : '');
+    aportar.addEventListener('click', function () {
+      var v = p.aporteMensal > 0 ? p.aporteMensal : parseFloat(String(prompt('Valor do aporte (kr):') || '').replace(',', '.'));
+      if (!v || isNaN(v)) return;
+      p.guardado = (Number(p.guardado) || 0) + v;
+      salvar(); renderPoupancas();
+    });
+    card.appendChild(aportar);
+    var remover = document.createElement('button');
+    remover.className = 'btn secundario';
+    remover.textContent = 'Remover meta';
+    remover.addEventListener('click', function () {
+      if (!confirm('Remover a meta "' + p.nome + '"?')) return;
+      estado.poupancas = estado.poupancas.filter(function (x) { return x.id !== p.id; });
+      salvar(); renderPoupancas();
+    });
+    card.appendChild(remover);
+    wrap.appendChild(card);
+  });
+  document.getElementById('poup-total').textContent = fmtValor(totGuardado, 'SEK');
+  document.getElementById('poup-aporte').textContent = fmtValor(totAporte, 'SEK');
+}
+
 function renderTudo() {
   renderTopo();
-  renderFixas(); renderCompras();
+  renderFixas(); renderCompras(); renderPoupancas();
   renderCartoes();
   document.getElementById('cfg-url').value = estado.config.url || '';
   document.getElementById('cfg-senha').value = estado.config.senha || '';
@@ -596,3 +659,11 @@ if ('serviceWorker' in navigator) {
 document.getElementById('btn-sync2').addEventListener('click', function () { sincronizar(); });
 /* Sincroniza sozinho ao abrir, se a Config já estiver preenchida. */
 if (estado.config.url && estado.config.senha) setTimeout(sincronizar, 800);
+
+
+document.getElementById('btn-add-poupanca').addEventListener('click', function () {
+  var nome = prompt('Nome da meta (ex.: Viagem, iPhone):');
+  if (!nome || !nome.trim()) return;
+  estado.poupancas.push({ id: uid(), nome: nome.trim(), meta: 0, guardado: 0, aporteMensal: 0 });
+  salvar(); renderPoupancas();
+});
