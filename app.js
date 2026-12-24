@@ -1070,7 +1070,14 @@ function sincronizar() {
   if (estaBloqueado()) return;
   var statusEl = document.getElementById('sync-status');
   var status2El = document.getElementById('sync-status2');
-  var status = { set textContent(v) { statusEl.textContent = v; if (status2El) status2El.textContent = v; },
+  var status = { set textContent(v) {
+                   statusEl.textContent = v;
+                   if (!status2El) return;
+                   if (/^Sincronizando/.test(v)) status2El.textContent = '🟡 Sincronizando…';
+                   else if (/sincronizado|compra|classifica/.test(v) && !/Não consegui|não bate|inesperada|Cole a URL/.test(v))
+                     status2El.textContent = '🟢 Sincronizado às ' + horaCompletaAgora().slice(0, 5);
+                   else status2El.textContent = '🔴 ' + v;
+                 },
                  get textContent() { return statusEl.textContent; } };
   var url = estado.config.url.trim();
   if (!url) { status.textContent = 'Cole a URL do Apps Script e salve antes de sincronizar.'; return; }

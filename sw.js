@@ -1,6 +1,6 @@
 'use strict';
 /* Cache offline. Rede primeiro: versão nova aparece ao abrir; cache é só reserva offline. */
-var CACHE = 'financas-novo-v28';
+var CACHE = 'financas-novo-v29';
 var ARQUIVOS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'image.png'];
 
 self.addEventListener('install', function (ev) {
