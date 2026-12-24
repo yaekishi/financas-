@@ -629,7 +629,8 @@ function aplicarPermissoes() {
   document.querySelectorAll('input, select, button').forEach(function (el) {
     var permitido = permitidos[el.id] || el.closest('#abas') || el.closest('#tela-login') ||
       el.classList.contains('btn-info') || el.closest('#modal-info') ||
-      el.classList.contains('cartao-nome-btn') || el.closest('#modal-cartao-detalhes');
+      el.classList.contains('cartao-nome-btn') || el.closest('#modal-cartao-detalhes') ||
+      el.classList.contains('btn-voltar');
     if (leitor && !permitido) {
       el.disabled = true;
       el.dataset.bloqueadoLeitura = '1';
@@ -1958,8 +1959,11 @@ document.getElementById('importar-arquivo').addEventListener('change', function 
 
 /* Navegação por abas */
 function irParaAba(nome) {
+  var abaRodape = nome === 'parcelados' ? 'cartoes' : nome;
   document.querySelectorAll('#abas button').forEach(function (b) {
-    b.classList.toggle('ativa', b.dataset.aba === nome);
+    var ativa = b.dataset.aba === abaRodape;
+    b.classList.toggle('ativa', ativa);
+    if (ativa) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
   document.querySelectorAll('.aba').forEach(function (sec) { sec.classList.remove('ativa'); });
   var alvo = document.getElementById('aba-' + nome);
@@ -1971,6 +1975,7 @@ function irParaAba(nome) {
 document.querySelectorAll('#abas button').forEach(function (btn) {
   btn.addEventListener('click', function () { irParaAba(btn.dataset.aba); });
 });
+document.getElementById('btn-voltar-cartoes').addEventListener('click', function () { irParaAba('cartoes'); });
 
 function tipoDoCartao(id) {
   var c = estado.cartoes.filter(function (x) { return x.id === id; })[0];
