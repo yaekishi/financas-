@@ -194,3 +194,6 @@ input,select{min-height:44px;border-radius:12px}
 .lista li .icone-item{margin-top:0}
 .lista li .remover{align-self:flex-start;margin-top:2px}
 .campos label{flex:0 1 160px}
+.cartao-cab{display:flex;align-items:center;gap:12px}
+.cartao-cab h2{margin:0;flex:1}
+.cartao-cab .moeda{color:var(--muted);font-size:13px;white-space:nowrap}
