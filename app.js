@@ -169,7 +169,7 @@ function salvar() {
    a de edição libera tudo; a de visualização entra em somente leitura.
    Os hashes sobem pra nuvem junto do estado, então valem em qualquer
    aparelho que baixar os dados. A senha digitada nunca é guardada;
-   só o modo ('editor'/'leitor') fica no sessionStorage da sessão. */
+   só o modo ('editor'/'leitor') fica no localStorage da sessão, lembrando o login neste aparelho. */
 var CHAVE_SESSAO = 'financas-modo-acesso';
 var modoAcesso = null; /* 'editor' | 'leitor' | null (bloqueado) */
 
@@ -184,14 +184,14 @@ function estaBloqueado() {
 }
 function modoDaSessao() {
   try {
-    var m = sessionStorage.getItem(CHAVE_SESSAO);
+    var m = localStorage.getItem(CHAVE_SESSAO);
     return (m === 'editor' || m === 'leitor') ? m : null;
   } catch (e) { return null; }
 }
 function guardarModoSessao(modo) {
   try {
-    if (modo) sessionStorage.setItem(CHAVE_SESSAO, modo);
-    else sessionStorage.removeItem(CHAVE_SESSAO);
+    if (modo) localStorage.setItem(CHAVE_SESSAO, modo);
+    else localStorage.removeItem(CHAVE_SESSAO);
   } catch (e) { /* sessão indisponível: pede senha de novo */ }
 }
 
