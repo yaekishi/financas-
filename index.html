@@ -89,6 +89,12 @@
       <span class="barra inicio-barra"><span id="inicio-total-barra"></span></span>
     </button>
 
+    <button type="button" class="inicio-card inicio-fernanda" data-ir="fernanda" aria-label="Transferência Fernanda — abrir">
+      <span class="inicio-card-topo"><span class="inicio-rotulo">💗 Transferência Fernanda</span><span class="inicio-seta" aria-hidden="true">›</span></span>
+      <strong id="inicio-fernanda-valor" class="inicio-fernanda-valor">0 kr</strong>
+      <span id="inicio-fernanda-detalhe" class="inicio-mini-detalhe"></span>
+    </button>
+
     <div class="inicio-grade">
       <button type="button" class="inicio-card inicio-mini" data-ir="fixas" aria-label="Fixas — abrir">
         <span class="inicio-mini-topo"><span class="inicio-mini-icone icone-fixas" aria-hidden="true">▤</span><span class="inicio-mini-titulo">Fixas</span><span class="inicio-seta" aria-hidden="true">›</span></span>
@@ -139,7 +145,7 @@
           <span class="resumo-rotulo">Total do mês</span>
           <strong id="mes-total" class="resumo-total">0 kr</strong>
         </div>
-        <button type="button" class="btn-info" aria-label="Informações" data-info="Total do mês = contas fixas do ciclo + faturas dos cartões em SEK. As compras individuais não somam aqui — a fatura já representa elas (sem dupla contagem). Se a fatura digitada de um cartão estiver zerada e houver compras reais, o total usa a fatura estimada pelas compras, com selo (estimada); digite a fatura no ✏️ quando fechar. Previsão até o próximo salário = falta pagar + média diária de compras reais do ciclo × dias restantes: é estimativa pelo ritmo atual, não promessa. Nubank em R$ nunca entra em nenhuma conta final — é só das férias no Brasil.">i</button>
+        <button type="button" class="btn-info" aria-label="Informações" data-info="Total do mês = contas fixas do ciclo + faturas dos cartões em SEK + transferência pra Fernanda deste ciclo. As compras individuais não somam aqui — a fatura já representa elas (sem dupla contagem). Se a fatura digitada de um cartão estiver zerada e houver compras reais, o total usa a fatura estimada pelas compras, com selo (estimada); digite a fatura no ✏️ quando fechar. Previsão até o próximo salário = falta pagar + média diária de compras reais do ciclo × dias restantes: é estimativa pelo ritmo atual, não promessa. Nubank em R$ nunca entra em nenhuma conta final — é só das férias no Brasil.">i</button>
       </div>
       <div class="resumo-falta" id="mes-falta-linha">
         <span id="mes-falta-rotulo">Falta pagar no mês</span>
@@ -150,6 +156,8 @@
         <div class="resumo-detalhe" id="fixas-detalhe"></div>
         <div class="resumo-linha"><span>Cartões <small>(SEK)</small></span><strong id="mes-cartoes">0 kr</strong></div>
         <div class="resumo-detalhe" id="mes-cartoes-detalhe"></div>
+        <div class="resumo-linha"><span>Transferência Fernanda</span><strong id="mes-fernanda">0 kr</strong></div>
+        <div class="resumo-detalhe" id="mes-fernanda-detalhe"></div>
         <div class="resumo-linha" id="mes-previsao-linha"><span>Previsão até o próximo salário</span><strong id="mes-previsao">0 kr</strong></div>
         <div class="resumo-linha" id="mes-brl-linha" style="display:none"><span>Nubank — fora das contas <small>(R$)</small></span><strong id="mes-brl">R$ 0</strong></div>
       </div>
@@ -204,7 +212,7 @@
     </div>
     <div class="card">
       <h2>Evolução por ciclo</h2>
-      <button type="button" class="btn-info" aria-label="Informações" data-info="Total do mês (fixas + faturas SEK) de cada ciclo fechado e do ciclo atual, em roxo. Na virada do salário o app fecha o ciclo anterior sozinho, avança os parcelados e lança o aporte automático das poupanças.">i</button>
+      <button type="button" class="btn-info" aria-label="Informações" data-info="Total do mês (fixas + faturas SEK + transferência pra Fernanda) de cada ciclo fechado e do ciclo atual, em roxo. Na virada do salário o app fecha o ciclo anterior sozinho, avança os parcelados e lança o aporte automático das poupanças.">i</button>
       <div id="grafico-evolucao"></div>
     </div>
     <div class="card"><button type="button" class="btn-detalhes" data-detalhes="credito"><span>Crédito</span><span class="btn-detalhes-seta">›</span></button></div>
@@ -231,6 +239,34 @@
     </div>
     <div id="lista-parcelados"></div>
     <button id="btn-add-parcelado" class="btn secundario so-editor">+ Adicionar parcelado</button>
+  </section>
+
+  <!-- ABA FERNANDA (transferência variável, depende da sobra) -->
+  <section id="aba-fernanda" class="aba">
+    <div class="card fernanda-hero">
+      <div class="fernanda-hero-topo">
+        <span class="fernanda-icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5S4 15.6 4 9.9A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.9c0 5.7-8 10.6-8 10.6Z"/><circle cx="17.6" cy="17.6" r="4.1" fill="rgba(11,13,22,.88)"/><path d="M16.1 15.9h3M17.6 15v5.2"/></svg></span>
+        <div class="fernanda-hero-txt">
+          <h2>Transferência pra Fernanda</h2>
+          <p class="muted">Valor variável, você decide a cada ciclo — depende de quanto sobra. Ela entra no total do mês e a sobra recalcula depois dela.</p>
+        </div>
+      </div>
+      <div class="fernanda-valor-linha">
+        <div>
+          <span class="inicio-rotulo">Neste ciclo</span>
+          <strong id="fernanda-valor" class="fernanda-valor">0 kr</strong>
+          <span id="fernanda-status" class="fernanda-status"></span>
+        </div>
+        <button type="button" id="btn-fernanda-editar" class="btn-editar-valor so-editor" title="Editar valor" aria-label="Editar valor da transferência pra Fernanda">✏️</button>
+      </div>
+      <div id="fernanda-sobra-box" class="fernanda-sobra-box"></div>
+      <div class="fernanda-percentuais so-editor" id="fernanda-percentuais" role="group" aria-label="Sugestão pela sobra"></div>
+      <button type="button" id="btn-fernanda-confirmar" class="btn-pagamento fernanda-confirmar">Confirmar transferência</button>
+    </div>
+    <div class="card">
+      <h2>Ciclos anteriores</h2>
+      <div id="fernanda-historico"></div>
+    </div>
   </section>
 
   <!-- ABA POUPANÇAS -->
@@ -346,6 +382,7 @@
   <button type="button" data-aba="fixas" class="aba-btn" aria-label="Fixas"><span class="aba-icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3.5V7M15.5 3.5V7"/><path d="m8 14.5 1.6 1.6L13 12.7M15.5 14.5h2M15.5 17.5h2"/></svg></span><span class="aba-rotulo">Fixas</span></button>
   <button type="button" data-aba="cartoes" class="aba-btn" aria-label="Cartões"><span class="aba-icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><path d="M6.5 15h4"/></svg></span><span class="aba-rotulo">Cartões</span></button>
   <button type="button" data-aba="compras" class="aba-btn" aria-label="Compras"><span class="aba-icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 8h13l-1.2 11a2 2 0 0 1-2 1.8H8.7a2 2 0 0 1-2-1.8Z"/><path d="M9 10.5V6.8a3 3 0 0 1 6 0v3.7"/></svg></span><span class="aba-rotulo">Compras</span></button>
+  <button type="button" data-aba="fernanda" class="aba-btn" aria-label="Fernanda"><span class="aba-icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5S4 15.6 4 9.9A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.9c0 5.7-8 10.6-8 10.6Z"/></svg></span><span class="aba-rotulo">Fernanda</span></button>
   <button type="button" data-aba="poupancas" class="aba-btn" aria-label="Poupanças"><span class="aba-icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2"/></svg></span><span class="aba-rotulo">Poupanças</span></button>
   <button type="button" data-aba="config" class="aba-btn" aria-label="Config"><span class="aba-icone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.8v2.4M12 17.8v2.4M3.8 12h2.4M17.8 12h2.4M6.2 6.2l1.7 1.7M16.1 16.1l1.7 1.7M17.8 6.2l-1.7 1.7M7.9 16.1l-1.7 1.7"/></svg></span><span class="aba-rotulo">Config</span></button>
 </nav>

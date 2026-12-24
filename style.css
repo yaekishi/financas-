@@ -409,10 +409,10 @@ body{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
 }
 .inicio-nubank:active{opacity:.7}
 
-/* Rodapé com 6 abas: ícones e rótulos um pouco menores pra caber */
-#abas button.aba-btn{font-size:10.5px; padding-left:1px; padding-right:1px}
-#abas .aba-icone{width:38px; height:28px}
-#abas .aba-icone svg{width:21px; height:21px}
+/* Rodapé com 7 abas: ícones e rótulos menores pra caber legível */
+#abas button.aba-btn{font-size:9.5px; padding-left:0; padding-right:0; letter-spacing:-.2px}
+#abas .aba-icone{width:33px; height:26px}
+#abas .aba-icone svg{width:19px; height:19px}
 
 /* ---------- Visual neon em todo o app (igual ao menu Início) ---------- */
 :root{
@@ -621,3 +621,44 @@ body.somente-leitura .poup-remover{display:none !important}
 .salario-form{display:flex;flex-direction:column;gap:10px;margin-top:12px}
 .salario-campo{display:flex;flex-direction:column;gap:5px;color:var(--muted);font-size:13px;margin:0}
 .salario-form .salario-btn{align-self:flex-start;padding:12px 18px}
+
+/* ---------- Aba Fernanda (transferência variável) ---------- */
+.inicio-fernanda{
+  border-color:rgba(255,100,130,.45);
+  background:linear-gradient(150deg, rgba(255,100,130,.16), rgba(124,58,237,.14) 55%, var(--card));
+  box-shadow:0 6px 24px rgba(0,0,0,.40), 0 0 16px rgba(255,100,130,.16);
+}
+.inicio-fernanda-valor{display:block; font-size:28px; font-weight:800; letter-spacing:-.4px; white-space:nowrap; margin-top:4px}
+.fernanda-hero{
+  border-color:rgba(255,100,130,.45);
+  background:linear-gradient(150deg, rgba(255,100,130,.16), rgba(124,58,237,.16) 55%, rgba(23,27,41,.96));
+  box-shadow:0 8px 26px rgba(0,0,0,.42), 0 0 18px rgba(255,100,130,.16), inset 0 1px 0 rgba(255,255,255,.05);
+}
+.fernanda-hero-topo{display:flex; gap:14px; align-items:flex-start}
+.fernanda-icone{
+  flex:none; width:54px; height:54px; border-radius:17px; display:flex;
+  align-items:center; justify-content:center; color:#ffd7e0;
+  background:linear-gradient(135deg, rgba(255,100,130,.85), rgba(124,58,237,.85));
+  box-shadow:0 4px 18px rgba(255,100,130,.45), 0 0 14px rgba(168,85,247,.45);
+}
+.fernanda-icone svg{width:32px; height:32px; display:block}
+.fernanda-hero-txt{min-width:0}
+.fernanda-hero-txt h2{margin:2px 0 4px}
+.fernanda-hero-txt p{margin:0; font-size:13.5px; line-height:1.5}
+.fernanda-valor-linha{display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-top:16px}
+.fernanda-valor{display:block; font-size:38px; font-weight:800; letter-spacing:-.6px; white-space:nowrap; margin-top:2px}
+.fernanda-status{display:block; margin-top:3px; font-size:14px; font-weight:700; color:var(--muted); white-space:nowrap}
+.fernanda-status.verde{color:var(--verde)}
+.fernanda-sobra-box{margin-top:14px; padding:12px 14px; border-radius:14px;
+  background:rgba(11,13,22,.45); border:1px solid rgba(139,92,246,.25)}
+.fernanda-sobra-linha{display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding:3px 0; font-size:14px; color:var(--muted)}
+.fernanda-sobra-linha strong{font-size:16px; color:var(--texto); white-space:nowrap}
+.fernanda-sobra-linha.destaque{border-top:1px dashed rgba(139,92,246,.35); margin-top:5px; padding-top:8px}
+.fernanda-aviso{margin:0; font-size:13.5px; line-height:1.5}
+.fernanda-percentuais{display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:14px}
+.fernanda-pct-titulo{color:var(--muted); font-size:13px; font-weight:600; white-space:nowrap}
+.fernanda-pct{min-height:40px; padding:8px 16px; font-size:15px; font-weight:700}
+.fernanda-pct:disabled{opacity:.4}
+.fernanda-confirmar{width:100%; margin-top:16px; padding:14px; font-size:16px; border-radius:14px}
+body.somente-leitura .fernanda-percentuais{display:none !important}
+.fernanda-hist-linha span{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}

@@ -14,6 +14,8 @@ function garantirAutomacoes(e) {
   if (!Array.isArray(e.historicoCiclos)) e.historicoCiclos = [];
   if (e.ultimoCicloVisto === undefined) e.ultimoCicloVisto = null;
   if (!e.salarioPorCiclo || typeof e.salarioPorCiclo !== 'object' || Array.isArray(e.salarioPorCiclo)) e.salarioPorCiclo = {};
+  if (!e.transferenciaFernandaPorCiclo || typeof e.transferenciaFernandaPorCiclo !== 'object' || Array.isArray(e.transferenciaFernandaPorCiclo)) e.transferenciaFernandaPorCiclo = {};
+  if (!e.transferenciaFernandaPagaPorCiclo || typeof e.transferenciaFernandaPagaPorCiclo !== 'object' || Array.isArray(e.transferenciaFernandaPagaPorCiclo)) e.transferenciaFernandaPagaPorCiclo = {};
   /* Saldo acumulado removido: campos antigos são ignorados/limpos. */
   delete e.saldoInicial; delete e.saldoInicialCiclo; delete e.saldoAtualPendente;
   (e.poupancas || []).forEach(function (p) {
@@ -57,6 +59,8 @@ function estadoInicial() {
     historicoCiclos: [], /* snapshots de ciclos fechados */
     ultimoCicloVisto: null, /* chave do último ciclo aberto (virada) */
     salarioPorCiclo: {}, /* { ciclo: salarioImputado } pedido a cada ciclo */
+    transferenciaFernandaPorCiclo: {}, /* { ciclo: valor } variável, depende da sobra */
+    transferenciaFernandaPagaPorCiclo: {}, /* { ciclo: true } transferência confirmada */
     acesso: null, /* {editorHash, leitorHash} SHA-256 das senhas do app; null = sem login */
     atualizadoEm: 0, /* timestamp ms da última alteração; 0 = nunca sincronizou */
     config: { url: '', senha: '' }
@@ -1014,6 +1018,25 @@ function cicloPorChave(chave) {
   return { inicio: inicio, proximo: proximo, chave: chave,
     diasRestantes: Math.max(0, Math.round((proximo - new Date()) / 86400000)) };
 }
+/* Transferência pra Fernanda: valor variável por ciclo, entra no total
+   do mês (fixas + cartões SEK + transferência) e a sobra recalcula
+   depois dela. A sugestão por % usa a sobra ANTES da transferência. */
+function transferenciaDoCiclo(ciclo) {
+  garantirAutomacoes(estado);
+  return Math.max(0, Number(estado.transferenciaFernandaPorCiclo[ciclo.chave]) || 0);
+}
+function transferenciaConfirmada(ciclo) {
+  garantirAutomacoes(estado);
+  return !!estado.transferenciaFernandaPagaPorCiclo[ciclo.chave];
+}
+function definirTransferencia(ciclo, valor) {
+  garantirAutomacoes(estado);
+  var anterior = transferenciaDoCiclo(ciclo);
+  estado.transferenciaFernandaPorCiclo[ciclo.chave] = Math.max(0, Number(valor) || 0);
+  /* Mudou o valor, a confirmação antiga não vale mais. */
+  if (anterior !== estado.transferenciaFernandaPorCiclo[ciclo.chave])
+    delete estado.transferenciaFernandaPagaPorCiclo[ciclo.chave];
+}
 function totaisGeraisCiclo(ciclo) {
   var pagos = (estado.pagosPorCiclo && estado.pagosPorCiclo[ciclo.chave]) || {};
   var totalFixas = 0, fixasPagas = 0;
@@ -1033,10 +1056,13 @@ function totaisGeraisCiclo(ciclo) {
     var chave = c.setor || 'Sem setor';
     porSetor[chave] = (porSetor[chave] || 0) + (Number(c.valor) || 0);
   });
+  var transferencia = transferenciaDoCiclo(ciclo);
+  var transferenciaPaga = transferenciaConfirmada(ciclo) ? transferencia : 0;
   return { totalFixas: totalFixas, fixasPagas: fixasPagas,
     totalCartoes: tc.sek, cartoesPagos: tc.sekPago, cartoesEstimada: tc.sekEstimada,
-    totalMes: totalFixas + tc.sek,
-    faltaPagar: (totalFixas - fixasPagas) + (tc.sek - tc.sekPago),
+    transferencia: transferencia, transferenciaPaga: transferenciaPaga,
+    totalMes: totalFixas + tc.sek + transferencia,
+    faltaPagar: (totalFixas - fixasPagas) + (tc.sek - tc.sekPago) + (transferencia - transferenciaPaga),
     porSetor: porSetor };
 }
 function mostrarAvisoCiclo(txt) {
@@ -1074,6 +1100,8 @@ function verificarViradaCiclo() {
     snapAnterior = { chave: anterior.chave,
       rotulo: MESES_LONGOS[anterior.inicio.getMonth()] + '/' + anterior.inicio.getFullYear(),
       totalFixas: tAnterior.totalFixas, totalCartoes: tAnterior.totalCartoes, totalMes: tAnterior.totalMes,
+      transferenciaFernanda: tAnterior.transferencia,
+      transferenciaFernandaConfirmada: transferenciaConfirmada(anterior),
       faltaPagar: tAnterior.faltaPagar, porSetor: tAnterior.porSetor, fechadoEm: new Date().toISOString() };
     estado.historicoCiclos.push(snapAnterior);
     estado.historicoCiclos.sort(function (a, b) { return a.chave < b.chave ? -1 : 1; });
@@ -1083,6 +1111,10 @@ function verificarViradaCiclo() {
     snapAnterior.salario = salarioAnterior;
     snapAnterior.sobraCiclo = salarioAnterior - (Number(snapAnterior.totalMes) || 0);
   }
+  if (snapAnterior.transferenciaFernanda === undefined)
+    snapAnterior.transferenciaFernanda = transferenciaDoCiclo(anterior);
+  if (snapAnterior.transferenciaFernandaConfirmada === undefined)
+    snapAnterior.transferenciaFernandaConfirmada = transferenciaConfirmada(anterior);
   delete snapAnterior.saldoAnterior; delete snapAnterior.saldo; delete snapAnterior.deficit;
   /* Parcelados avançam uma parcela por ciclo passado, sem passar do total. */
   garantirParcelados();
@@ -1247,7 +1279,7 @@ function botaoPagamento(pago, rotulo, aoClicar, desabilitado) {
 
 /* Popup de valor (fixa ou fatura do cartão): o campo não fica aberto
    no item; um botão discreto ✏️ abre este popup com Salvar/Cancelar. */
-var valorEditando = null; /* { tipo: 'fixa'|'cartao'|'poupanca'|'salario', id, variavel, campo, ciclo } */
+var valorEditando = null; /* { tipo: 'fixa'|'cartao'|'poupanca'|'salario'|'transferencia', id, variavel, campo, ciclo } */
 function abrirPopupValorFixa(f, variavel, ciclo) {
   if (!podeEditar()) return;
   valorEditando = { tipo: 'fixa', id: f.id, variavel: !!variavel };
@@ -1319,6 +1351,20 @@ function abrirPopupSalario(ciclo) {
   abrirModal('modal-valor');
   setTimeout(function () { input.focus(); input.select(); }, 60);
 }
+function abrirPopupTransferencia(ciclo) {
+  if (!podeEditar()) return;
+  ciclo = ciclo || cicloAtual();
+  valorEditando = { tipo: 'transferencia', ciclo: ciclo.chave };
+  document.getElementById('modal-valor-titulo').textContent = 'Transferência pra Fernanda';
+  document.getElementById('modal-valor-desc').textContent =
+    'Valor deste ciclo. Ele entra no total do mês e a sobra recalcula depois dele.';
+  document.getElementById('modal-valor-rotulo').textContent = 'Transferência';
+  var input = document.getElementById('modal-valor-input');
+  prepararInputValor(input, 'SEK');
+  definirValorInput(input, transferenciaDoCiclo(ciclo));
+  abrirModal('modal-valor');
+  setTimeout(function () { input.focus(); input.select(); }, 60);
+}
 function salvarPopupValor() {
   if (!podeEditar() || !valorEditando) return;
   var input = document.getElementById('modal-valor-input');
@@ -1330,7 +1376,15 @@ function salvarPopupValor() {
     estado.salarioPorCiclo[valorEditando.ciclo] = v;
     valorEditando = null;
     fecharModal('modal-valor');
-    salvar(); renderInicio(); renderFixas();
+    salvar(); renderInicio(); renderFixas(); renderFernanda();
+    return;
+  }
+  if (valorEditando.tipo === 'transferencia') {
+    var cicloTransf = cicloPorChave(valorEditando.ciclo) || cicloAtual();
+    definirTransferencia(cicloTransf, v);
+    valorEditando = null;
+    fecharModal('modal-valor');
+    salvar(); renderFernanda(); renderInicio(); renderFixas();
     return;
   }
   if (valorEditando.tipo === 'cartao') {
@@ -1488,8 +1542,15 @@ function renderFixas() {
   var detCartoes = document.getElementById('mes-cartoes-detalhe');
   detCartoes.textContent = detalhePago(tc.sek, tc.sekPago);
   detCartoes.style.display = detCartoes.textContent ? '' : 'none';
-  document.getElementById('mes-total').textContent = fmtValor(total + tc.sek, 'SEK');
-  var faltaMes = (total - totalPago) + (tc.sek - tc.sekPago);
+  var transferencia = transferenciaDoCiclo(ciclo);
+  var transferenciaPaga = transferenciaConfirmada(ciclo) ? transferencia : 0;
+  document.getElementById('mes-fernanda').textContent = fmtValor(transferencia, 'SEK');
+  var detFernanda = document.getElementById('mes-fernanda-detalhe');
+  detFernanda.textContent = transferencia <= 0 ? 'defina na aba Fernanda 💗'
+    : transferenciaPaga >= transferencia ? 'transferido ✓' : 'a transferir';
+  detFernanda.style.display = '';
+  document.getElementById('mes-total').textContent = fmtValor(total + tc.sek + transferencia, 'SEK');
+  var faltaMes = (total - totalPago) + (tc.sek - tc.sekPago) + (transferencia - transferenciaPaga);
   var faltaEl = document.getElementById('mes-falta');
   var faltaLinha = document.getElementById('mes-falta-linha');
   if (faltaMes <= 0) {
@@ -1516,7 +1577,7 @@ function renderFixas() {
     qtdPagas + ' de ' + qtdDevidas + ' contas pagas neste ciclo';
   document.getElementById('fixas-progresso-pct').textContent = pct + '%';
   renderSalarioCard(document.getElementById('fixas-salario'), ciclo,
-    { totalMes: total + tc.sek, faltaPagar: faltaMes }, true);
+    { totalMes: total + tc.sek + transferencia, faltaPagar: faltaMes }, true);
   aplicarPermissoes();
 }
 
@@ -2710,6 +2771,13 @@ function renderInicio() {
   document.getElementById('inicio-total-barra').style.width =
     (t.totalMes > 0 ? Math.min(100, Math.max(0, pagoMes / t.totalMes * 100)) : 0) + '%';
 
+  /* Transferência pra Fernanda: valor + status (entra no total). */
+  document.getElementById('inicio-fernanda-valor').textContent = fmtValor(t.transferencia, 'SEK');
+  document.getElementById('inicio-fernanda-detalhe').textContent = t.transferencia <= 0
+    ? 'Defina o valor deste ciclo — depende de quanto sobra'
+    : transferenciaConfirmada(ciclo) ? 'Transferido ✓ · já no total do mês'
+    : 'A transferir · já no total do mês';
+
   /* Fixas: total + pagas x/y. */
   var pagos = pagosDoCiclo(ciclo.chave);
   var qtdDevidas = 0, qtdPagas = 0;
@@ -2832,9 +2900,139 @@ document.querySelectorAll('#aba-inicio [data-ir]').forEach(function (btn) {
   btn.addEventListener('click', function () { irParaAba(btn.dataset.ir); });
 });
 
+/* ---------- Aba Fernanda (transferência variável) ---------- */
+function renderFernanda() {
+  var ciclo = cicloAtual();
+  var t = totaisGeraisCiclo(ciclo);
+  var valor = t.transferencia;
+  var confirmada = transferenciaConfirmada(ciclo);
+  var salario = salarioDoCiclo(ciclo);
+  /* Sobra antes da transferência = base da sugestão por %. */
+  var sobraAntes = salario ? salario - (t.totalMes - valor) : null;
+  var sobraDepois = salario ? salario - t.totalMes : null;
+
+  document.getElementById('fernanda-valor').textContent = fmtValor(valor, 'SEK');
+  var status = document.getElementById('fernanda-status');
+  status.textContent = valor <= 0 ? 'Defina o valor deste ciclo 💗'
+    : confirmada ? 'Transferido ✓' : 'A transferir';
+  status.className = 'fernanda-status' + (confirmada && valor > 0 ? ' verde' : '');
+
+  var box = document.getElementById('fernanda-sobra-box');
+  box.innerHTML = '';
+  function linhaSobra(rotulo, v, destaque) {
+    var linha = document.createElement('div');
+    linha.className = 'fernanda-sobra-linha' + (destaque ? ' destaque' : '');
+    var r = document.createElement('span'); r.textContent = rotulo;
+    var forte = document.createElement('strong');
+    forte.textContent = (v < 0 ? '−' : '') + fmtValor(Math.abs(v), 'SEK');
+    if (v < 0) forte.className = 'vermelho';
+    linha.appendChild(r); linha.appendChild(forte);
+    box.appendChild(linha);
+  }
+  if (!salario) {
+    var aviso = document.createElement('p');
+    aviso.className = 'muted fernanda-aviso';
+    aviso.textContent = 'Impute o salário deste ciclo (no Início) pra ver a sobra e as sugestões por %.';
+    box.appendChild(aviso);
+  } else {
+    linhaSobra('Sobra antes da transferência', sobraAntes, false);
+    linhaSobra('Sobra depois da transferência', sobraDepois, true);
+  }
+
+  /* Botões rápidos: % da sobra antes da transferência. */
+  var pcts = document.getElementById('fernanda-percentuais');
+  pcts.innerHTML = '';
+  if (podeEditar()) {
+    var tituloPct = document.createElement('span');
+    tituloPct.className = 'fernanda-pct-titulo';
+    tituloPct.textContent = 'Sugestão pela sobra:';
+    pcts.appendChild(tituloPct);
+    [25, 50, 75, 100].forEach(function (pct) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip fernanda-pct';
+      btn.dataset.pct = String(pct);
+      btn.textContent = pct + '%';
+      var sugerido = sobraAntes !== null && sobraAntes > 0
+        ? Math.round(sobraAntes * pct) / 100 : null;
+      btn.disabled = sugerido === null;
+      if (sugerido !== null)
+        btn.title = pct + '% da sobra = ' + fmtValor(sugerido, 'SEK');
+      btn.setAttribute('aria-label', sugerido !== null
+        ? 'Transferir ' + pct + '% da sobra (' + fmtValor(sugerido, 'SEK') + ')'
+        : 'Transferir ' + pct + '% da sobra');
+      btn.addEventListener('click', function () {
+        if (!podeEditar() || sugerido === null) return;
+        definirTransferencia(ciclo, sugerido);
+        salvar(); renderFernanda(); renderInicio(); renderFixas();
+      });
+      pcts.appendChild(btn);
+    });
+  }
+
+  var btnConfirmar = document.getElementById('btn-fernanda-confirmar');
+  btnConfirmar.textContent = confirmada ? 'Transferido ✓' : 'Confirmar transferência';
+  btnConfirmar.className = 'btn-pagamento fernanda-confirmar' + (confirmada ? ' pago' : '');
+  btnConfirmar.disabled = !podeEditar() || valor <= 0;
+  btnConfirmar.setAttribute('aria-pressed', confirmada ? 'true' : 'false');
+  btnConfirmar.setAttribute('aria-label', confirmada
+    ? 'Desfazer confirmação da transferência pra Fernanda'
+    : 'Confirmar transferência pra Fernanda');
+  btnConfirmar.onclick = function () {
+    if (!podeEditar() || valor <= 0) return;
+    garantirAutomacoes(estado);
+    if (estado.transferenciaFernandaPagaPorCiclo[ciclo.chave])
+      delete estado.transferenciaFernandaPagaPorCiclo[ciclo.chave];
+    else estado.transferenciaFernandaPagaPorCiclo[ciclo.chave] = true;
+    salvar(); renderFernanda(); renderInicio(); renderFixas();
+  };
+
+  /* Histórico: snapshots fechados (+ valores guardados sem snapshot). */
+  var hist = document.getElementById('fernanda-historico');
+  hist.innerHTML = '';
+  var itens = {};
+  (estado.historicoCiclos || []).forEach(function (h) {
+    if (h.chave === ciclo.chave) return;
+    itens[h.chave] = { rotulo: h.rotulo || h.chave,
+      valor: Number(h.transferenciaFernanda) || 0,
+      confirmada: !!h.transferenciaFernandaConfirmada };
+  });
+  Object.keys(estado.transferenciaFernandaPorCiclo || {}).forEach(function (chave) {
+    if (chave === ciclo.chave || itens[chave]) return;
+    var c = cicloPorChave(chave);
+    itens[chave] = { rotulo: c ? MESES_LONGOS[c.inicio.getMonth()] + '/' + c.inicio.getFullYear() : chave,
+      valor: Number(estado.transferenciaFernandaPorCiclo[chave]) || 0,
+      confirmada: !!estado.transferenciaFernandaPagaPorCiclo[chave] };
+  });
+  var chaves = Object.keys(itens).sort().reverse();
+  if (!chaves.length) {
+    var vazio = document.createElement('p');
+    vazio.className = 'muted';
+    vazio.textContent = 'Nenhum ciclo anterior ainda — o histórico aparece aqui a cada virada de salário.';
+    hist.appendChild(vazio);
+  } else {
+    chaves.forEach(function (chave) {
+      var item = itens[chave];
+      var linha = document.createElement('div');
+      linha.className = 'resumo-linha fernanda-hist-linha';
+      var rot = document.createElement('span');
+      rot.textContent = item.rotulo + (item.valor > 0
+        ? (item.confirmada ? ' · transferido ✓' : ' · não confirmado') : ' · sem transferência');
+      var forte = document.createElement('strong');
+      forte.textContent = fmtValor(item.valor, 'SEK');
+      linha.appendChild(rot); linha.appendChild(forte);
+      hist.appendChild(linha);
+    });
+  }
+  aplicarPermissoes();
+}
+document.getElementById('btn-fernanda-editar').addEventListener('click', function () {
+  abrirPopupTransferencia(cicloAtual());
+});
+
 var abaAtual = 'inicio';
 var RENDER_ABA = { inicio: renderInicio, fixas: renderFixas, cartoes: renderCartoes, compras: renderCompras,
-  parcelados: renderParcelados, poupancas: renderPoupancas };
+  fernanda: renderFernanda, parcelados: renderParcelados, poupancas: renderPoupancas };
 function renderTudo() {
   renderTopo();
   if (RENDER_ABA[abaAtual]) RENDER_ABA[abaAtual]();
