@@ -639,6 +639,7 @@ function aplicarPermissoes() {
       el.classList.contains('btn-info') || el.closest('#modal-info') ||
       el.classList.contains('cartao-nome-btn') || el.closest('#modal-cartao-detalhes') ||
       el.classList.contains('btn-voltar') || el.classList.contains('inicio-card') ||
+      el.classList.contains('ciclo-nav-btn') ||
       el.classList.contains('inicio-nubank');
     if (leitor && !permitido) {
       el.disabled = true;
@@ -917,6 +918,57 @@ function cicloAtual(hoje) {
   return { inicio: inicio, proximo: proximo, diasRestantes: diasRestantes, chave: chaveData(inicio) };
 }
 
+/* Navegação de ciclos: o ciclo VISUALIZADO é só estado de tela
+   (deslocamento em meses a partir do ciclo real). Não grava como
+   atual, não dispara virada — virada continua só no ciclo real.
+   Todas as abas renderizam o ciclo visualizado; editar nele grava
+   nos mapas por ciclo (pagamentos, salário, transferência). */
+var deslocamentoCiclo = 0;
+function cicloVisto() {
+  var atual = cicloAtual();
+  if (!deslocamentoCiclo) {
+    atual.deslocamento = 0;
+    return atual;
+  }
+  var inicio = payday(atual.inicio.getFullYear(), atual.inicio.getMonth() + deslocamentoCiclo);
+  var proximo = payday(inicio.getFullYear(), inicio.getMonth() + 1);
+  var hoje = new Date(); hoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  return { inicio: inicio, proximo: proximo, chave: chaveData(inicio),
+    deslocamento: deslocamentoCiclo,
+    diasRestantes: Math.max(0, Math.round((proximo - hoje) / 86400000)),
+    diasAteInicio: Math.max(0, Math.round((inicio - hoje) / 86400000)) };
+}
+function navegarCiclo(delta) {
+  deslocamentoCiclo += delta;
+  renderTudo();
+}
+function irCicloHoje() {
+  deslocamentoCiclo = 0;
+  renderTudo();
+}
+/* Snapshot do ciclo fechado (histórico), se existir. */
+function snapshotDoCiclo(ciclo) {
+  garantirAutomacoes(estado);
+  return (estado.historicoCiclos || []).filter(function (h) { return h.chave === ciclo.chave; })[0] || null;
+}
+/* Ciclo passado sem nenhum dado guardado: avisa e mostra as contas
+   atuais só como referência, sem inventar histórico. */
+function cicloSemDados(ciclo) {
+  if (snapshotDoCiclo(ciclo)) return false;
+  garantirAutomacoes(estado);
+  var mapas = [estado.pagosPorCiclo, estado.cartoesPagosPorCiclo,
+    estado.salarioPorCiclo, estado.transferenciaFernandaPorCiclo,
+    estado.valoresVariaveisPorCiclo];
+  for (var i = 0; i < mapas.length; i++) {
+    var m = mapas[i] && mapas[i][ciclo.chave];
+    if (m && (typeof m !== 'object' || Object.keys(m).length)) return false;
+  }
+  return !estado.compras.some(function (c) {
+    var d = new Date(c.data);
+    return !isNaN(d) && d >= ciclo.inicio && d < ciclo.proximo;
+  });
+}
+
 function chaveData(d) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
@@ -1015,7 +1067,10 @@ function cicloPorChave(chave) {
   if (!m) return null;
   var inicio = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   var proximo = payday(inicio.getFullYear(), inicio.getMonth() + 1);
+  var atual = cicloAtual();
   return { inicio: inicio, proximo: proximo, chave: chave,
+    deslocamento: (inicio.getFullYear() - atual.inicio.getFullYear()) * 12 +
+      (inicio.getMonth() - atual.inicio.getMonth()),
     diasRestantes: Math.max(0, Math.round((proximo - new Date()) / 86400000)) };
 }
 /* Transferência pra Fernanda: valor variável por ciclo, entra no total
@@ -1023,11 +1078,17 @@ function cicloPorChave(chave) {
    depois dela. A sugestão por % usa a sobra ANTES da transferência. */
 function transferenciaDoCiclo(ciclo) {
   garantirAutomacoes(estado);
-  return Math.max(0, Number(estado.transferenciaFernandaPorCiclo[ciclo.chave]) || 0);
+  if (ciclo.chave in estado.transferenciaFernandaPorCiclo)
+    return Math.max(0, Number(estado.transferenciaFernandaPorCiclo[ciclo.chave]) || 0);
+  var snap = snapshotDoCiclo(ciclo);
+  return snap ? Math.max(0, Number(snap.transferenciaFernanda) || 0) : 0;
 }
 function transferenciaConfirmada(ciclo) {
   garantirAutomacoes(estado);
-  return !!estado.transferenciaFernandaPagaPorCiclo[ciclo.chave];
+  if (ciclo.chave in estado.transferenciaFernandaPagaPorCiclo)
+    return !!estado.transferenciaFernandaPagaPorCiclo[ciclo.chave];
+  var snap = snapshotDoCiclo(ciclo);
+  return !!(snap && snap.transferenciaFernandaConfirmada);
 }
 function definirTransferencia(ciclo, valor) {
   garantirAutomacoes(estado);
@@ -1035,7 +1096,7 @@ function definirTransferencia(ciclo, valor) {
   estado.transferenciaFernandaPorCiclo[ciclo.chave] = Math.max(0, Number(valor) || 0);
   /* Mudou o valor, a confirmação antiga não vale mais. */
   if (anterior !== estado.transferenciaFernandaPorCiclo[ciclo.chave])
-    delete estado.transferenciaFernandaPagaPorCiclo[ciclo.chave];
+    estado.transferenciaFernandaPagaPorCiclo[ciclo.chave] = false;
 }
 function totaisGeraisCiclo(ciclo) {
   var pagos = (estado.pagosPorCiclo && estado.pagosPorCiclo[ciclo.chave]) || {};
@@ -1058,6 +1119,21 @@ function totaisGeraisCiclo(ciclo) {
   });
   var transferencia = transferenciaDoCiclo(ciclo);
   var transferenciaPaga = transferenciaConfirmada(ciclo) ? transferencia : 0;
+  /* Passado com snapshot: os totais fechados mandam (valores de hoje
+     podem ter mudado). O falta-pagar continua dinâmico: confirmar um
+     pagamento no ciclo passado reduz o que falta. */
+  var snap = (ciclo.deslocamento || 0) < 0 ? snapshotDoCiclo(ciclo) : null;
+  if (snap) {
+    var pagoDyn = fixasPagas + tc.sekPago + transferenciaPaga;
+    var totalSnap = Number(snap.totalMes) || 0;
+    return { totalFixas: Number(snap.totalFixas) || 0, fixasPagas: fixasPagas,
+      totalCartoes: Number(snap.totalCartoes) || 0, cartoesPagos: tc.sekPago,
+      cartoesEstimada: false,
+      transferencia: transferencia, transferenciaPaga: transferenciaPaga,
+      totalMes: totalSnap,
+      faltaPagar: Math.min(totalSnap, Math.max(0, totalSnap - pagoDyn)),
+      porSetor: snap.porSetor || porSetor, snapshot: true };
+  }
   return { totalFixas: totalFixas, fixasPagas: fixasPagas,
     totalCartoes: tc.sek, cartoesPagos: tc.sekPago, cartoesEstimada: tc.sekEstimada,
     transferencia: transferencia, transferenciaPaga: transferenciaPaga,
@@ -1146,6 +1222,8 @@ function verificarViradaCiclo() {
 /* Previsão até o próximo salário: falta pagar + ritmo diário de compras
    reais em SEK do ciclo × dias restantes. É estimativa, não promessa. */
 function previsaoMes(ciclo, faltaPagar) {
+  if ((ciclo.deslocamento || 0) !== 0)
+    return { valor: faltaPagar, mediaDiaria: 0, comprasReais: 0, diasPassados: 0 };
   var hoje = new Date();
   hoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
   var diasPassados = Math.max(1, Math.round((hoje - ciclo.inicio) / 86400000) + 1);
@@ -1162,13 +1240,28 @@ function previsaoMes(ciclo, faltaPagar) {
 
 /* ---------- Topo ---------- */
 function renderTopo() {
-  var c = cicloAtual();
-  var meses = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+  var c = cicloVisto();
+  var meses = MESES_LONGOS;
+  var titulo = 'Ciclo de ' + meses[c.inicio.getMonth()] +
+    (c.inicio.getFullYear() !== new Date().getFullYear() ? '/' + c.inicio.getFullYear() : '');
+  var detalhe;
+  if (!c.deslocamento) {
+    detalhe = fmtData(c.inicio) + ' → ' + fmtData(c.proximo) +
+      ' · próximo salário em <strong>' + c.diasRestantes +
+      (c.diasRestantes === 1 ? ' dia' : ' dias') + '</strong>';
+  } else if (c.deslocamento < 0) {
+    detalhe = fmtData(c.inicio) + ' → ' + fmtData(c.proximo) + ' · ciclo anterior';
+    if (cicloSemDados(c))
+      detalhe += '<div class="ciclo-aviso">Sem dados registrados neste ciclo — mostrando as contas atuais como referência.</div>';
+  } else {
+    detalhe = fmtData(c.inicio) + ' → ' + fmtData(c.proximo) +
+      ' · <strong>ciclo futuro — projeção</strong> com as contas atuais';
+  }
   document.getElementById('ciclo-info').innerHTML =
-    '<div class="ciclo-titulo">Ciclo de ' + meses[c.inicio.getMonth()] + '</div>' +
-    '<div class="ciclo-datas">' + fmtData(c.inicio) + ' → ' + fmtData(c.proximo) +
-    ' · próximo salário em <strong>' + c.diasRestantes +
-    (c.diasRestantes === 1 ? ' dia' : ' dias') + '</strong></div>';
+    '<div class="ciclo-titulo">' + titulo + '</div>' +
+    '<div class="ciclo-datas">' + detalhe + '</div>';
+  var btnHoje = document.getElementById('btn-ciclo-hoje');
+  if (btnHoje) btnHoje.style.display = c.deslocamento ? '' : 'none';
   return c;
 }
 
@@ -1202,6 +1295,7 @@ function proximaCobrancaTxt(f, ciclo) {
 }
 /* Variável: perto do vencimento (5 dias antes até pagar) pede o valor do mês. */
 function precisaInformarValor(f, ciclo, pagos) {
+  if ((ciclo.deslocamento || 0) !== 0) return false; /* aviso só no ciclo atual */
   if (!f.variavel || pagos[f.id]) return false;
   var informados = estado.valoresVariaveisPorCiclo[ciclo.chave] || {};
   if (informados[f.id] !== undefined) return false;
@@ -1282,16 +1376,20 @@ function botaoPagamento(pago, rotulo, aoClicar, desabilitado) {
 var valorEditando = null; /* { tipo: 'fixa'|'cartao'|'poupanca'|'salario'|'transferencia', id, variavel, campo, ciclo } */
 function abrirPopupValorFixa(f, variavel, ciclo) {
   if (!podeEditar()) return;
-  valorEditando = { tipo: 'fixa', id: f.id, variavel: !!variavel };
+  ciclo = ciclo || cicloVisto();
+  valorEditando = { tipo: 'fixa', id: f.id, variavel: !!variavel, ciclo: ciclo.chave };
   document.getElementById('modal-valor-titulo').textContent = f.nome;
   document.getElementById('modal-valor-desc').textContent = variavel
-    ? 'Informe o valor deste mês. Ele entra no total deste ciclo e vira a referência do próximo mês.'
-    : 'Valor mensal desta conta fixa.';
+    ? (ciclo.deslocamento
+        ? 'Valor desta conta no ciclo de ' + MESES_LONGOS[ciclo.inicio.getMonth()] + '. Grava só neste ciclo.'
+        : 'Informe o valor deste mês. Ele entra no total deste ciclo e vira a referência do próximo mês.')
+    : 'Valor mensal desta conta fixa (vale pros próximos ciclos também).';
   document.getElementById('modal-valor-rotulo').textContent =
     variavel ? 'Valor deste mês' : 'Valor';
   var input = document.getElementById('modal-valor-input');
   prepararInputValor(input, 'SEK');
-  if (variavel) input.value = ''; else definirValorInput(input, f.valor);
+  if (variavel && !ciclo.deslocamento) input.value = '';
+  else definirValorInput(input, variavel ? valorNoCiclo(f, ciclo) : f.valor);
   abrirModal('modal-valor');
   setTimeout(function () { input.focus(); input.select(); }, 60);
 }
@@ -1333,15 +1431,19 @@ function abrirPopupValorPoupanca(poup, campo) {
 function salarioDoCiclo(ciclo) {
   garantirAutomacoes(estado);
   var v = Number(estado.salarioPorCiclo[ciclo.chave]);
+  if (v > 0) return v;
+  var snap = snapshotDoCiclo(ciclo);
+  v = snap ? Number(snap.salario) : 0;
   return v > 0 ? v : null;
 }
 function abrirPopupSalario(ciclo) {
   if (!podeEditar()) return;
-  ciclo = ciclo || cicloAtual();
+  ciclo = ciclo || cicloVisto();
   valorEditando = { tipo: 'salario', ciclo: ciclo.chave };
   document.getElementById('modal-valor-titulo').textContent = 'Salário deste ciclo';
   document.getElementById('modal-valor-desc').textContent =
-    'Quanto caiu de salário no ciclo de ' + MESES_LONGOS[ciclo.inicio.getMonth()] +
+    (ciclo.deslocamento > 0 ? 'Quanto vai ser o salário do ciclo de ' : 'Quanto caiu de salário no ciclo de ') +
+    MESES_LONGOS[ciclo.inicio.getMonth()] +
     '? Com ele o app mostra quanto já está comprometido e quanto sobra.';
   document.getElementById('modal-valor-rotulo').textContent = 'Salário';
   var input = document.getElementById('modal-valor-input');
@@ -1353,7 +1455,7 @@ function abrirPopupSalario(ciclo) {
 }
 function abrirPopupTransferencia(ciclo) {
   if (!podeEditar()) return;
-  ciclo = ciclo || cicloAtual();
+  ciclo = ciclo || cicloVisto();
   valorEditando = { tipo: 'transferencia', ciclo: ciclo.chave };
   document.getElementById('modal-valor-titulo').textContent = 'Transferência pra Fernanda';
   document.getElementById('modal-valor-desc').textContent =
@@ -1380,7 +1482,7 @@ function salvarPopupValor() {
     return;
   }
   if (valorEditando.tipo === 'transferencia') {
-    var cicloTransf = cicloPorChave(valorEditando.ciclo) || cicloAtual();
+    var cicloTransf = cicloPorChave(valorEditando.ciclo) || cicloVisto();
     definirTransferencia(cicloTransf, v);
     valorEditando = null;
     fecharModal('modal-valor');
@@ -1408,12 +1510,15 @@ function salvarPopupValor() {
   var f = estado.fixas.filter(function (x) { return x.id === valorEditando.id; })[0];
   if (!f) { valorEditando = null; fecharModal('modal-valor'); return; }
   if (valorEditando.variavel) {
-    var ciclo = cicloAtual();
+    var ciclo = cicloPorChave(valorEditando.ciclo) || cicloVisto();
     if (!estado.valoresVariaveisPorCiclo) estado.valoresVariaveisPorCiclo = {};
     if (!estado.valoresVariaveisPorCiclo[ciclo.chave]) estado.valoresVariaveisPorCiclo[ciclo.chave] = {};
     estado.valoresVariaveisPorCiclo[ciclo.chave][f.id] = v;
+    /* Referência do próximo mês só muda editando o ciclo atual. */
+    if (!ciclo.deslocamento) f.valor = v;
+  } else {
+    f.valor = v;
   }
-  f.valor = v; /* no variável, vira a referência do próximo mês */
   valorEditando = null;
   fecharModal('modal-valor');
   salvar(); renderFixas();
@@ -1430,7 +1535,7 @@ document.getElementById('modal-valor-input').addEventListener('keydown', functio
 });
 
 function renderFixas() {
-  var ciclo = cicloAtual();
+  var ciclo = cicloVisto();
   var pagos = pagosDoCiclo(ciclo.chave);
   var lista = document.getElementById('lista-fixas');
   lista.innerHTML = '';
@@ -1486,7 +1591,9 @@ function renderFixas() {
       btnValor.textContent = '✏️';
       btnValor.title = 'Editar valor';
       btnValor.setAttribute('aria-label', 'Editar valor de ' + f.nome);
-      btnValor.addEventListener('click', function () { abrirPopupValorFixa(f, false, ciclo); });
+      btnValor.addEventListener('click', function () {
+        abrirPopupValorFixa(f, !!f.variavel && !!ciclo.deslocamento, ciclo);
+      });
       acoes.appendChild(btnValor);
     }
     corpo.appendChild(acoes);
@@ -1533,11 +1640,15 @@ function renderFixas() {
     if (pagoGrupo <= 0) return 'nada pago ainda';
     return 'pago ' + fmtValor(pagoGrupo, 'SEK') + ' · falta ' + fmtValor(faltaGrupo, 'SEK');
   }
+  var tg = totaisGeraisCiclo(ciclo);
+  if (tg.snapshot) { total = tg.totalFixas; }
   document.getElementById('fixas-total').textContent = fmtValor(total, 'SEK');
   var detFixas = document.getElementById('fixas-detalhe');
   detFixas.textContent = detalhePago(total, totalPago);
   detFixas.style.display = detFixas.textContent ? '' : 'none';
   var tc = totaisCartoes(ciclo);
+  if (tg.snapshot) tc = { sek: tg.totalCartoes, sekPago: tg.cartoesPagos, sekEstimada: false,
+    brl: tc.brl, brlPago: tc.brlPago };
   document.getElementById('mes-cartoes').textContent = fmtValor(tc.sek, 'SEK') + (tc.sekEstimada ? ' (estimada)' : '');
   var detCartoes = document.getElementById('mes-cartoes-detalhe');
   detCartoes.textContent = detalhePago(tc.sek, tc.sekPago);
@@ -1624,7 +1735,8 @@ function parceladosPagosDoCiclo(chave) {
 /* parcelaAtual = parcelas já pagas. Ex.: 8/12 -> já pagou 8, faltam 4. */
 function contasParcelado(p, ciclo) {
   var total = Math.max(1, Math.round(Number(p.parcelaTotal) || 1));
-  var atual = Math.min(total, Math.max(0, Math.round(Number(p.parcelaAtual) || 0)));
+  var atual = Math.min(total, Math.max(0,
+    Math.round(Number(p.parcelaAtual) || 0) + ((ciclo && ciclo.deslocamento) || 0)));
   var valor = Number(p.valorMes) || 0;
   var faltam = total - atual;
   var termino = null;
@@ -1637,10 +1749,10 @@ function contasParcelado(p, ciclo) {
     jaPagou: atual * valor, faltaValor: faltam * valor,
     ativo: faltam > 0, termino: termino };
 }
-function totalParcelados() {
+function totalParcelados(ciclo) {
   garantirParcelados();
   return estado.parcelados.reduce(function (s, p) {
-    return s + (p.parcelaAtual < p.parcelaTotal ? (Number(p.valorMes) || 0) : 0);
+    return s + (contasParcelado(p, ciclo || cicloVisto()).ativo ? (Number(p.valorMes) || 0) : 0);
   }, 0);
 }
 
@@ -1657,7 +1769,7 @@ function comprasDoCiclo(cartaoId, ciclo) {
    Wallet/Apple Pay alimentar, as compras detalhadas aparecem aqui.
    Somente leitura também abre: é só visualização. */
 function abrirDetalhesCartao(cartao) {
-  var ciclo = cicloAtual();
+  var ciclo = cicloVisto();
   var compras = comprasDoCiclo(cartao.id, ciclo);
   var reais = compras.filter(function (c) { return !ehHistorico(c); });
   var totalCompras = compras.reduce(function (soma, c) { return soma + (Number(c.valor) || 0); }, 0);
@@ -1703,9 +1815,12 @@ function abrirDetalhesCartao(cartao) {
 }
 
 function renderCartoes() {
-  var ciclo = cicloAtual();
+  var ciclo = cicloVisto();
   var pagosCartao = cartoesPagosDoCiclo(ciclo.chave);
   var tc = totaisCartoes(ciclo);
+  var tgCartoes = totaisGeraisCiclo(ciclo);
+  if (tgCartoes.snapshot) tc = { sek: tgCartoes.totalCartoes, sekPago: tgCartoes.cartoesPagos,
+    sekEstimada: false, brl: tc.brl, brlPago: tc.brlPago };
   document.getElementById('cartoes-total').textContent = fmtValor(tc.sek, 'SEK') + (tc.sekEstimada ? ' (estimada)' : '');
   document.getElementById('cartoes-pago').textContent = fmtValor(tc.sekPago, 'SEK');
   document.getElementById('cartoes-falta').textContent = fmtValor(tc.sek - tc.sekPago, 'SEK');
@@ -1804,7 +1919,7 @@ function renderCartoes() {
       var linhaP = document.createElement('div');
       linhaP.className = 'resumo-linha cartao-parcelados-linha';
       linhaP.innerHTML = '<span>Parcelados (mês)</span><strong></strong>';
-      linhaP.querySelector('strong').textContent = fmtValor(totalParcelados(), 'SEK');
+      linhaP.querySelector('strong').textContent = fmtValor(totalParcelados(ciclo), 'SEK');
       card.appendChild(linhaP);
       var btnParc = document.createElement('button');
       btnParc.type = 'button';
@@ -2212,7 +2327,7 @@ function ehHistorico(c) {
     (c.loja || '').indexOf('planilha antiga') >= 0;
 }
 function renderCompras() {
-  var ciclo = cicloAtual();
+  var ciclo = cicloVisto();
   var doCiclo = estado.compras.filter(function (c) {
     var d = new Date(c.data); return d >= ciclo.inicio && d < ciclo.proximo;
   }).sort(function (a, b) { return new Date(b.data) - new Date(a.data); });
@@ -2397,14 +2512,14 @@ function campoTexto(rotulo, valor, aoMudar) {
 
 document.getElementById('btn-klarna-parcelados').addEventListener('click', function () {
   if (!podeEditar()) return;
-  var pagosCartao = cartoesPagosDoCiclo(cicloAtual().chave);
+  var pagosCartao = cartoesPagosDoCiclo(cicloVisto().chave);
   if (pagosCartao['klarna']) delete pagosCartao['klarna']; else pagosCartao['klarna'] = true;
   salvar(); renderParcelados(); renderCartoes(); renderFixas();
 });
 
 function renderParcelados() {
   garantirParcelados();
-  var ciclo = cicloAtual();
+  var ciclo = cicloVisto();
   var klarnaPago = !!cartoesPagosDoCiclo(ciclo.chave)['klarna'];
   var wrap = document.getElementById('lista-parcelados');
   wrap.innerHTML = '';
@@ -2419,7 +2534,7 @@ function renderParcelados() {
     if (!proximo || c.faltam < proximo.contas.faltam)
       proximo = { nome: p.nome, contas: c };
   });
-  document.getElementById('parcelados-total-mes').textContent = fmtValor(totalParcelados(), 'SEK');
+  document.getElementById('parcelados-total-mes').textContent = fmtValor(totalParcelados(ciclo), 'SEK');
   document.getElementById('parcelados-total-restante').textContent = fmtValor(totalRestante, 'SEK');
   document.getElementById('parcelados-ativos').textContent = String(ativos);
   document.getElementById('parcelados-proximo').textContent = proximo
@@ -2659,7 +2774,9 @@ function renderSalarioCard(el, ciclo, t, compacto) {
   if (!salario) {
     var pergunta = document.createElement('div');
     pergunta.className = 'salario-pergunta';
-    pergunta.textContent = 'Quanto foi o salário deste ciclo?';
+    pergunta.textContent = ciclo.deslocamento > 0
+      ? 'Quanto vai ser o salário deste ciclo?'
+      : 'Quanto foi o salário deste ciclo?';
     el.appendChild(pergunta);
     var ajuda = document.createElement('div');
     ajuda.className = 'salario-ajuda';
@@ -2686,7 +2803,7 @@ function renderSalarioCard(el, ciclo, t, compacto) {
         if (!(vSalario > 0)) { inputSalario.focus(); return; }
         garantirAutomacoes(estado);
         estado.salarioPorCiclo[ciclo.chave] = vSalario;
-        salvar(); renderInicio(); renderFixas();
+        salvar(); renderInicio(); renderFixas(); renderFernanda();
       }
       btnSalvar.addEventListener('click', imputar);
       inputSalario.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') imputar(); });
@@ -2717,25 +2834,33 @@ function renderSalarioCard(el, ciclo, t, compacto) {
   el.appendChild(barra);
   var legenda = document.createElement('div');
   legenda.className = 'salario-legenda';
-  legenda.textContent = pct + '% do salário comprometido · ' + ciclo.diasRestantes +
-    (ciclo.diasRestantes === 1 ? ' dia' : ' dias') + ' pro próximo salário';
+  legenda.textContent = pct + '% do salário comprometido' +
+    (ciclo.deslocamento > 0 ? ' · ciclo futuro — projeção'
+      : ciclo.deslocamento < 0 ? ' · ciclo anterior'
+      : ' · ' + ciclo.diasRestantes + (ciclo.diasRestantes === 1 ? ' dia' : ' dias') + ' pro próximo salário');
   el.appendChild(legenda);
 }
 
 /* ---------- Aba Início (menu principal com resumos) ---------- */
 function renderInicio() {
-  var ciclo = cicloAtual();
+  var ciclo = cicloVisto();
   var t = totaisGeraisCiclo(ciclo);
   var tc = totaisCartoes(ciclo);
+  if (t.snapshot) tc = { sek: t.totalCartoes, sekPago: t.cartoesPagos, sekEstimada: false,
+    brl: tc.brl, brlPago: tc.brlPago };
   var nome = modoAcesso === 'leitor' ? 'Fernanda' : 'Sidney';
   var hora = new Date().getHours();
   var saudacao = hora < 6 ? 'Boa noite' : hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
   document.getElementById('inicio-saudacao').textContent = saudacao + ', ' + nome + '!';
   document.getElementById('inicio-ciclo').textContent =
-    'Ciclo de ' + MESES_LONGOS[ciclo.inicio.getMonth()];
+    'Ciclo de ' + MESES_LONGOS[ciclo.inicio.getMonth()] +
+    (ciclo.inicio.getFullYear() !== new Date().getFullYear() ? '/' + ciclo.inicio.getFullYear() : '');
   document.getElementById('inicio-ciclo-datas').textContent =
-    fmtData(ciclo.inicio) + ' → ' + fmtData(ciclo.proximo) + ' · próximo salário em ' +
-    ciclo.diasRestantes + (ciclo.diasRestantes === 1 ? ' dia' : ' dias');
+    fmtData(ciclo.inicio) + ' → ' + fmtData(ciclo.proximo) +
+    (ciclo.deslocamento > 0 ? ' · ciclo futuro — projeção'
+      : ciclo.deslocamento < 0 ? ' · ciclo anterior'
+      : ' · próximo salário em ' + ciclo.diasRestantes +
+        (ciclo.diasRestantes === 1 ? ' dia' : ' dias'));
   /* Anel: quanto do ciclo já passou. */
   var hoje = new Date(); hoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
   var totalDias = Math.max(1, Math.round((ciclo.proximo - ciclo.inicio) / 86400000));
@@ -2749,6 +2874,15 @@ function renderInicio() {
     anel.style.strokeDasharray = (Math.min(100, Math.max(0, pctSalario)) / 100 * circ) + ' ' + circ;
     document.getElementById('inicio-dias').textContent = pctSalario + '%';
     document.getElementById('inicio-dias-rotulo').textContent = 'do salário comprometido';
+  } else if (ciclo.deslocamento < 0) {
+    anel.style.strokeDasharray = circ + ' ' + circ;
+    document.getElementById('inicio-dias').textContent = '‹';
+    document.getElementById('inicio-dias-rotulo').textContent = 'ciclo anterior';
+  } else if (ciclo.deslocamento > 0) {
+    anel.style.strokeDasharray = '0 ' + circ;
+    document.getElementById('inicio-dias').textContent = String(ciclo.diasAteInicio);
+    document.getElementById('inicio-dias-rotulo').textContent =
+      ciclo.diasAteInicio === 1 ? 'dia até lá' : 'dias até lá';
   } else {
     anel.style.strokeDasharray = (passados / totalDias * circ) + ' ' + circ;
     document.getElementById('inicio-dias').textContent = String(ciclo.diasRestantes);
@@ -2826,7 +2960,7 @@ function renderInicio() {
       proximoParc = { nome: p.nome, contas: c };
   });
   document.getElementById('inicio-parcelados-valor').textContent =
-    fmtValor(totalParcelados(), 'SEK') + '/mês';
+    fmtValor(totalParcelados(ciclo), 'SEK') + '/mês';
   document.getElementById('inicio-parcelados-detalhe').textContent = proximoParc
     ? 'Próximo a terminar: ' + proximoParc.nome + ' · ' + proximoParc.contas.termino
     : 'Nenhum parcelado ativo';
@@ -2849,8 +2983,10 @@ function renderInicio() {
   /* Previsão até o salário. */
   var prev = previsaoMes(ciclo, t.faltaPagar);
   document.getElementById('inicio-previsao-valor').textContent = fmtValor(prev.valor, 'SEK');
-  var prevDetalhe = 'Falta pagar + ritmo de compras · ' + ciclo.diasRestantes +
-    (ciclo.diasRestantes === 1 ? ' dia' : ' dias') + ' restantes';
+  var prevDetalhe = ciclo.deslocamento
+    ? (ciclo.deslocamento > 0 ? 'Projeção do ciclo futuro' : 'Ciclo anterior')
+    : 'Falta pagar + ritmo de compras · ' + ciclo.diasRestantes +
+      (ciclo.diasRestantes === 1 ? ' dia' : ' dias') + ' restantes';
   if (salario) {
     var prevTotal = (t.totalMes - t.faltaPagar) + prev.valor;
     var prevSobra = salario - prevTotal;
@@ -2902,7 +3038,7 @@ document.querySelectorAll('#aba-inicio [data-ir]').forEach(function (btn) {
 
 /* ---------- Aba Fernanda (transferência variável) ---------- */
 function renderFernanda() {
-  var ciclo = cicloAtual();
+  var ciclo = cicloVisto();
   var t = totaisGeraisCiclo(ciclo);
   var valor = t.transferencia;
   var confirmada = transferenciaConfirmada(ciclo);
@@ -2932,7 +3068,9 @@ function renderFernanda() {
   if (!salario) {
     var aviso = document.createElement('p');
     aviso.className = 'muted fernanda-aviso';
-    aviso.textContent = 'Impute o salário deste ciclo (no Início) pra ver a sobra e as sugestões por %.';
+    aviso.textContent = ciclo.deslocamento > 0
+      ? 'Impute o salário deste ciclo futuro (no Início) pra ver a sobra projetada e as sugestões por %.'
+      : 'Impute o salário deste ciclo (no Início) pra ver a sobra e as sugestões por %.';
     box.appendChild(aviso);
   } else {
     linhaSobra('Sobra antes da transferência', sobraAntes, false);
@@ -2981,9 +3119,7 @@ function renderFernanda() {
   btnConfirmar.onclick = function () {
     if (!podeEditar() || valor <= 0) return;
     garantirAutomacoes(estado);
-    if (estado.transferenciaFernandaPagaPorCiclo[ciclo.chave])
-      delete estado.transferenciaFernandaPagaPorCiclo[ciclo.chave];
-    else estado.transferenciaFernandaPagaPorCiclo[ciclo.chave] = true;
+    estado.transferenciaFernandaPagaPorCiclo[ciclo.chave] = !confirmada;
     salvar(); renderFernanda(); renderInicio(); renderFixas();
   };
 
@@ -3027,8 +3163,11 @@ function renderFernanda() {
   aplicarPermissoes();
 }
 document.getElementById('btn-fernanda-editar').addEventListener('click', function () {
-  abrirPopupTransferencia(cicloAtual());
+  abrirPopupTransferencia(cicloVisto());
 });
+document.getElementById('btn-ciclo-anterior').addEventListener('click', function () { navegarCiclo(-1); });
+document.getElementById('btn-ciclo-proximo').addEventListener('click', function () { navegarCiclo(1); });
+document.getElementById('btn-ciclo-hoje').addEventListener('click', function () { irCicloHoje(); });
 
 var abaAtual = 'inicio';
 var RENDER_ABA = { inicio: renderInicio, fixas: renderFixas, cartoes: renderCartoes, compras: renderCompras,

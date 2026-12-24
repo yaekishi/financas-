@@ -51,7 +51,12 @@
       <button id="btn-sair-leitura" class="sair-discreto">Sair</button>
     </div>
   </div>
-  <div id="ciclo-info"></div>
+  <div class="ciclo-nav">
+    <button type="button" id="btn-ciclo-anterior" class="ciclo-nav-btn" aria-label="Ciclo anterior">‹</button>
+    <div id="ciclo-info"></div>
+    <button type="button" id="btn-ciclo-proximo" class="ciclo-nav-btn" aria-label="Próximo ciclo">›</button>
+    <button type="button" id="btn-ciclo-hoje" class="ciclo-nav-btn ciclo-hoje" style="display:none">Hoje</button>
+  </div>
   <div id="heartbeat-topo" class="heartbeat sem-url" title="Conexão com a planilha">
     <span class="heartbeat-bolinha"></span><span id="heartbeat-topo-txt">URL não configurada</span>
   </div>
