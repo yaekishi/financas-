@@ -187,3 +187,10 @@ input,select{min-height:44px;border-radius:12px}
 .klarna-parcelados-topo{display:flex;align-items:center;gap:14px}
 .tick-grande{width:44px;height:44px;font-size:24px;flex:none}
 .btn-parcelados{width:100%;margin-top:10px}
+
+/* No esquadro: tick e ícone alinhados ao topo, ao lado do nome */
+.lista li{align-items:flex-start}
+.lista li .tick{margin-top:2px}
+.lista li .icone-item{margin-top:0}
+.lista li .remover{align-self:flex-start;margin-top:2px}
+.campos label{flex:0 1 160px}
