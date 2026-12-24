@@ -1234,7 +1234,7 @@ function botaoPagamento(pago, rotulo, aoClicar, desabilitado) {
 
 /* Popup de valor (fixa ou fatura do cartão): o campo não fica aberto
    no item; um botão discreto ✏️ abre este popup com Salvar/Cancelar. */
-var valorEditando = null; /* { tipo: 'fixa'|'cartao', id, variavel } */
+var valorEditando = null; /* { tipo: 'fixa'|'cartao'|'poupanca', id, variavel, campo } */
 function abrirPopupValorFixa(f, variavel, ciclo) {
   if (!podeEditar()) return;
   valorEditando = { tipo: 'fixa', id: f.id, variavel: !!variavel };
@@ -1264,6 +1264,24 @@ function abrirPopupValorCartao(cartao) {
   abrirModal('modal-valor');
   setTimeout(function () { input.focus(); input.select(); }, 60);
 }
+function abrirPopupValorPoupanca(poup, campo) {
+  if (!podeEditar()) return;
+  var rotulos = { meta: 'Meta', guardado: 'Guardado', aporteMensal: 'Aporte/mês' };
+  var descricoes = {
+    meta: 'Quanto você quer juntar nesta meta.',
+    guardado: 'Quanto já está guardado nesta meta.',
+    aporteMensal: 'Aporte mensal automático na virada do ciclo.'
+  };
+  valorEditando = { tipo: 'poupanca', id: poup.id, campo: campo };
+  document.getElementById('modal-valor-titulo').textContent = poup.nome;
+  document.getElementById('modal-valor-desc').textContent = descricoes[campo] || '';
+  document.getElementById('modal-valor-rotulo').textContent = rotulos[campo] || 'Valor';
+  var input = document.getElementById('modal-valor-input');
+  prepararInputValor(input, 'SEK');
+  definirValorInput(input, poup[campo]);
+  abrirModal('modal-valor');
+  setTimeout(function () { input.focus(); input.select(); }, 60);
+}
 function salvarPopupValor() {
   if (!podeEditar() || !valorEditando) return;
   var input = document.getElementById('modal-valor-input');
@@ -1276,6 +1294,15 @@ function salvarPopupValor() {
     valorEditando = null;
     fecharModal('modal-valor');
     salvar(); renderCartoes(); renderFixas();
+    return;
+  }
+  if (valorEditando.tipo === 'poupanca') {
+    var poup = estado.poupancas.filter(function (x) { return x.id === valorEditando.id; })[0];
+    if (!poup) { valorEditando = null; fecharModal('modal-valor'); return; }
+    poup[valorEditando.campo] = v;
+    valorEditando = null;
+    fecharModal('modal-valor');
+    salvar(); renderPoupancas();
     return;
   }
   var f = estado.fixas.filter(function (x) { return x.id === valorEditando.id; })[0];
@@ -2438,9 +2465,30 @@ function renderPoupancas() {
       (p.aporteMensal > 0 ? ' · aporte automático na virada do ciclo' +
         (p.ultimoAporteCiclo === cicloAtual().chave ? ' (já lançado neste ciclo)' : '') : '');
     var campos = card.querySelector('.campos');
-    campos.appendChild(campoNumero('Meta', p.meta, function (v) { p.meta = v; salvar(); renderPoupancas(); }));
-    campos.appendChild(campoNumero('Guardado', p.guardado, function (v) { p.guardado = v; salvar(); renderPoupancas(); }));
-    campos.appendChild(campoNumero('Aporte/mês', p.aporteMensal, function (v) { p.aporteMensal = v; salvar(); renderPoupancas(); }));
+    campos.className = 'poup-valores';
+    [['Meta', 'meta'], ['Guardado', 'guardado'], ['Aporte/mês', 'aporteMensal']].forEach(function (par) {
+      var linha = document.createElement('div');
+      linha.className = 'resumo-linha poup-valor-linha';
+      var rot = document.createElement('span'); rot.textContent = par[0];
+      var dir = document.createElement('span'); dir.className = 'poup-valor-dir';
+      var val = document.createElement('strong');
+      val.textContent = fmtValor(Number(p[par[1]]) || 0, 'SEK');
+      dir.appendChild(val);
+      if (podeEditar()) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-editar-valor';
+        btn.textContent = '✏️';
+        btn.title = 'Editar ' + par[0].toLowerCase();
+        btn.setAttribute('aria-label', 'Editar ' + par[0].toLowerCase() + ' de ' + p.nome);
+        (function (campo) {
+          btn.addEventListener('click', function () { abrirPopupValorPoupanca(p, campo); });
+        })(par[1]);
+        dir.appendChild(btn);
+      }
+      linha.appendChild(rot); linha.appendChild(dir);
+      campos.appendChild(linha);
+    });
     var aportar = document.createElement('button');
     aportar.className = 'btn primario so-editor';
     aportar.textContent = 'Aportar neste ciclo' + (p.aporteMensal ? ' (' + fmtValor(p.aporteMensal, 'SEK') + ')' : '');

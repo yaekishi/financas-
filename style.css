@@ -581,3 +581,7 @@ input,select{height:48px; min-height:48px; font-size:16px; line-height:1.2}
   position:absolute; right:14px; top:50%; transform:translateY(-50%);
   color:var(--muted); font-size:13px; font-weight:600; pointer-events:none;
 }
+.poup-valores{margin-top:10px}
+.poup-valor-linha{align-items:center;padding:4px 0}
+.poup-valor-dir{display:flex;align-items:center;gap:8px}
+.poup-valor-dir strong{white-space:nowrap}
