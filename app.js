@@ -456,7 +456,10 @@ function pingHeartbeat() {
     return r.text().then(function (txt) { return { ok: r.ok, txt: txt }; });
   }).then(function (resp) {
     if (resp.ok && resp.txt.trim() === 'ok') {
-      definirHeartbeat('ok', 'Conectado · respondeu às ' + horaCompletaAgora());
+      definirHeartbeat('ok', 'Conectado · sincronizado às ' + horaCompletaAgora());
+      /* Heartbeat ok = sincroniza compras e estado, mostrando o status. */
+      sincronizar();
+      if (typeof reconciliarNuvem === 'function') reconciliarNuvem();
     } else {
       definirHeartbeat('erro', 'Sem resposta do script');
     }
