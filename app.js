@@ -2093,7 +2093,7 @@ function atualizarApp() {
       setTimeout(recarregar, 600);
     }).catch(recarregar);
   }).catch(recarregar);
-});
+}
 
 document.getElementById('btn-atualizar-app').addEventListener('click', atualizarApp);
 document.getElementById('btn-atualizar-config').addEventListener('click', atualizarApp);
