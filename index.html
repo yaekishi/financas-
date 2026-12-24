@@ -112,8 +112,15 @@
       <p id="sync-status" class="muted"></p>
     </div>
     <div class="card">
+      <h2>Banco de dados (nuvem)</h2>
+      <p class="muted">Fixas, ticks, cartões, parcelados, compras e poupanças ficam guardados na aba “Estado” da sua planilha do Apps Script e sincronizam sozinhos: ao abrir, ao alterar qualquer coisa e ao voltar a internet. A URL e a senha nunca sobem. Se dois aparelhos alterarem, vale o último que salvou — sem juntar as alterações.</p>
+      <button id="btn-enviar-nuvem" class="btn primario">Enviar dados pra nuvem agora</button>
+      <button id="btn-baixar-nuvem" class="btn secundario">Baixar dados da nuvem</button>
+      <p id="nuvem-status" class="muted"></p>
+    </div>
+    <div class="card">
       <h2>Dados</h2>
-      <p class="muted">Tudo fica salvo no aparelho (localStorage). Nada vai para o GitHub. Apagar o app da tela inicial pode apagar os dados — exporte de vez em quando.</p>
+      <p class="muted">Cópia local no aparelho + banco de dados na sua planilha (acima). Nada vai para o GitHub. O backup em JSON continua útil como cópia extra.</p>
       <button id="btn-exportar" class="btn secundario">Exportar backup (JSON)</button>
       <label class="btn secundario arquivo">Importar backup<input id="importar-arquivo" type="file" accept="application/json" hidden></label>
     </div>

@@ -1,5 +1,6 @@
 'use strict';
-/* Finanças — PWA pessoal. Todos os dados ficam no localStorage deste aparelho.
+/* Finanças — PWA pessoal. Os dados ficam no localStorage deste aparelho e
+   sincronizam com a aba "Estado" da planilha do Apps Script (nuvem).
    Nenhum valor real, URL ou senha vive neste código (repositório público). */
 
 var STORAGE_KEY = 'financas-novo-v1';
@@ -39,6 +40,7 @@ function estadoInicial() {
       { id: uid(), nome: 'Emergência', meta: 0, guardado: 0, aporteMensal: 0 },
       { id: uid(), nome: 'PC gamer', meta: 0, guardado: 0, aporteMensal: 0 }
     ],
+    atualizadoEm: 0, /* timestamp ms da última alteração; 0 = nunca sincronizou */
     config: { url: '', senha: '' }
   };
 }
@@ -81,6 +83,8 @@ try {
     if (!c.tipo) c.tipo = (c.id === 'swedbank' || /débito|debito/i.test(c.nome)) ? 'debito' : 'credito';
   });
   if (!estado.cartoesPagosPorCiclo) estado.cartoesPagosPorCiclo = {};
+  if (typeof estado.atualizadoEm !== 'number') estado.atualizadoEm = 0;
+  if (!estado.config) estado.config = { url: '', senha: '' };
   if (!estado.compras) estado.compras = [];
   estado.compras.forEach(function (c) {
     if (c.setor === undefined) c.setor = null;
@@ -138,8 +142,17 @@ function totaisCartoes(ciclo) {
   return r;
 }
 
-function salvar() {
+function persistir() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(estado)); } catch (e) { /* sem espaço */ }
+}
+
+/* Toda alteração local passa por aqui: carimba atualizadoEm, grava no
+   aparelho e agenda o envio pra nuvem (debounce). Aplicar estado vindo
+   da nuvem usa persistir() direto, pra não reenviar o que acabou de baixar. */
+function salvar() {
+  estado.atualizadoEm = Date.now();
+  persistir();
+  agendarEnvioNuvem();
 }
 
 /* ---------- Salário e ciclo ----------
@@ -522,25 +535,142 @@ function mapearCartao(nomeBruto) {
   return null;
 }
 
-function sincronizar() {
-  var status = document.getElementById('sync-status');
-  var url = estado.config.url.trim();
-  if (!url) { status.textContent = 'Cole a URL do Apps Script e salve antes de sincronizar.'; return; }
-  status.textContent = 'Sincronizando…';
-  fetch(url, {
+/* ---------- Banco de dados na nuvem (aba Estado da planilha) ----------
+   O estado completo sobe pro Apps Script; conflito = último que salvou
+   vence (timestamp atualizadoEm), sem merge. A config (URL/senha) nunca
+   sobe: é removida da cópia enviada e preservada ao baixar. */
+var timerEnvioNuvem = null;
+var ultimoEnviadoEm = 0; /* atualizadoEm da última versão confirmada na nuvem */
+
+function configPreenchida() {
+  return !!(estado.config && estado.config.url && estado.config.url.trim() && estado.config.senha);
+}
+function statusNuvem(txt) {
+  var el = document.getElementById('nuvem-status');
+  if (el) el.textContent = txt;
+}
+function horaAgora() {
+  var d = new Date();
+  return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+}
+
+/* POST pro script com parse e erro detalhado (compartilhado). */
+function postScript(payload) {
+  return fetch(estado.config.url.trim(), {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ segredo: estado.config.senha, acao: 'compras' })
+    body: JSON.stringify(payload)
   }).then(function (r) {
     return r.text().then(function (txt) {
       try { return JSON.parse(txt); }
       catch (e) { throw new Error('resposta não-JSON (HTTP ' + r.status + '): ' + txt.slice(0, 80)); }
     });
   }).then(function (dados) {
+    if (dados && dados.erro === 'segredo invalido') {
+      throw new Error('senha não bate com a do script');
+    }
+    return dados;
+  });
+}
+
+function agendarEnvioNuvem() {
+  if (!configPreenchida()) return;
+  clearTimeout(timerEnvioNuvem);
+  timerEnvioNuvem = setTimeout(function () { enviarEstado(); }, 2000);
+}
+
+/* Envia o estado atual (sem config). Retorna Promise<boolean>. */
+function enviarEstado() {
+  if (!configPreenchida()) { statusNuvem('Preencha a URL e a senha acima pra usar a nuvem.'); return Promise.resolve(false); }
+  if (estado.atualizadoEm && estado.atualizadoEm === ultimoEnviadoEm) {
+    statusNuvem('Dados já estão salvos na nuvem.');
+    return Promise.resolve(true);
+  }
+  var copia = JSON.parse(JSON.stringify(estado));
+  delete copia.config; /* URL e senha nunca sobem */
+  var enviadoEm = estado.atualizadoEm || 0;
+  statusNuvem('Salvando na nuvem…');
+  return postScript({ segredo: estado.config.senha, acao: 'salvarEstado',
+    estado: copia, atualizadoEm: enviadoEm }).then(function (dados) {
+    if (!dados || !dados.ok) throw new Error('resposta inesperada: ' + JSON.stringify(dados).slice(0, 100));
+    if (dados.gravado === false) {
+      /* Nuvem tinha versão mais nova: ela vence, baixa e aplica. */
+      statusNuvem('A nuvem tinha uma versão mais nova — baixando ela…');
+      return baixarEstado().then(function () { return false; });
+    }
+    ultimoEnviadoEm = enviadoEm;
+    statusNuvem('Dados salvos na nuvem às ' + horaAgora() + '.');
+    return true;
+  }).catch(function (err) {
+    statusNuvem('Sem internet ou script inacessível (' + (err && err.message ? err.message : err) +
+      ') — fica no aparelho e sobe depois.');
+    return false;
+  });
+}
+
+/* Aplica estado vindo da nuvem preservando a config local. */
+function aplicarEstadoNuvem(novo, atualizadoEm) {
+  var configLocal = estado.config;
+  estado = novo;
+  estado.config = configLocal;
+  estado.atualizadoEm = atualizadoEm || novo.atualizadoEm || 0;
+  if (!estado.cartoesPagosPorCiclo) estado.cartoesPagosPorCiclo = {};
+  if (!estado.valoresVariaveisPorCiclo) estado.valoresVariaveisPorCiclo = {};
+  if (!estado.compras) estado.compras = [];
+  ultimoEnviadoEm = estado.atualizadoEm;
+  persistir(); /* sem salvar(): não carimba nem reenvia */
+  renderTudo();
+}
+
+/* Baixa da nuvem e substitui o aparelho. Retorna Promise<boolean>. */
+function baixarEstado() {
+  if (!configPreenchida()) { statusNuvem('Preencha a URL e a senha acima pra usar a nuvem.'); return Promise.resolve(false); }
+  statusNuvem('Baixando da nuvem…');
+  return postScript({ segredo: estado.config.senha, acao: 'lerEstado' }).then(function (dados) {
+    if (!dados || !dados.ok) throw new Error('resposta inesperada: ' + JSON.stringify(dados).slice(0, 100));
+    if (!dados.estado) { statusNuvem('A nuvem ainda está vazia — envie os dados deste aparelho primeiro.'); return false; }
+    aplicarEstadoNuvem(dados.estado, dados.atualizadoEm);
+    statusNuvem('Dados da nuvem aplicados às ' + horaAgora() + '.');
+    return true;
+  }).catch(function (err) {
+    statusNuvem('Não consegui baixar (' + (err && err.message ? err.message : err) + ') — nada foi alterado neste aparelho.');
+    return false;
+  });
+}
+
+/* Ao abrir (e ao voltar online): quem tiver o atualizadoEm maior vence. */
+function reconciliarNuvem() {
+  if (!configPreenchida()) return Promise.resolve();
+  return postScript({ segredo: estado.config.senha, acao: 'lerEstado' }).then(function (dados) {
+    if (!dados || !dados.ok) throw new Error('resposta inesperada');
+    var nuvemEm = dados.atualizadoEm || 0;
+    if (dados.estado && nuvemEm > (estado.atualizadoEm || 0)) {
+      aplicarEstadoNuvem(dados.estado, nuvemEm);
+      statusNuvem('Dados atualizados a partir da nuvem às ' + horaAgora() + '.');
+    } else if (!dados.estado || (estado.atualizadoEm || 0) > nuvemEm) {
+      if (!estado.atualizadoEm) { /* primeira subida de dados antigos */
+        estado.atualizadoEm = Date.now();
+        persistir();
+      }
+      return enviarEstado();
+    } else {
+      ultimoEnviadoEm = nuvemEm;
+      statusNuvem('Dados já estão salvos na nuvem.');
+    }
+  }).catch(function (err) {
+    statusNuvem('Sem internet ou script inacessível (' + (err && err.message ? err.message : err) +
+      ') — fica no aparelho e sobe depois.');
+  });
+}
+
+function sincronizar() {
+  var status = document.getElementById('sync-status');
+  var url = estado.config.url.trim();
+  if (!url) { status.textContent = 'Cole a URL do Apps Script e salve antes de sincronizar.'; return; }
+  status.textContent = 'Sincronizando…';
+  postScript({ segredo: estado.config.senha, acao: 'compras' }).then(function (dados) {
     if (!dados || !Array.isArray(dados.compras)) {
-      status.textContent = dados && dados.erro === 'segredo invalido'
-        ? 'Senha não bate com a do script. Confira a senha na Config e no código.'
-        : 'Resposta inesperada do script: ' + JSON.stringify(dados).slice(0, 120);
+      status.textContent = 'Resposta inesperada do script: ' + JSON.stringify(dados).slice(0, 120);
       return;
     }
     var existentes = {};
@@ -567,15 +697,18 @@ function sincronizar() {
       existentes[nova.id] = nova;
       novas++;
     });
-    salvar(); renderCartoes(); renderCompras();
+    if (novas > 0 || atualizadas > 0) salvar(); /* sem mudança, não carimba nem sobe */
+    renderCartoes(); renderCompras();
     status.textContent = (novas === 0 && atualizadas === 0)
       ? 'Tudo já estava sincronizado (' + dados.compras.length + ' compras no script).'
       : [novas ? novas + (novas === 1 ? ' compra nova' : ' compras novas') : '',
          atualizadas ? atualizadas + ' classificação(ões) atualizada(s)' : '']
         .filter(Boolean).join(' · ') + '.';
   }).catch(function (err) {
-    status.textContent = 'Não consegui falar com o script (' + (err && err.message ? err.message : err) +
-      '). Confira a URL completa (termina em /exec), a implantação (acesso: qualquer pessoa) e a internet.';
+    status.textContent = (err && /senha não bate/.test(err.message))
+      ? 'Senha não bate com a do script. Confira a senha na Config e no código.'
+      : 'Não consegui falar com o script (' + (err && err.message ? err.message : err) +
+        '). Confira a URL completa (termina em /exec), a implantação (acesso: qualquer pessoa) e a internet.';
   });
 }
 
@@ -612,15 +745,33 @@ document.getElementById('btn-add-compra').addEventListener('click', function () 
 document.getElementById('btn-salvar-cfg').addEventListener('click', function () {
   estado.config.url = document.getElementById('cfg-url').value.trim();
   estado.config.senha = document.getElementById('cfg-senha').value;
-  salvar();
+  persistir(); /* config não carimba atualizadoEm: quem decide é a reconciliação */
   document.getElementById('sync-status').textContent = 'Salvo neste aparelho.';
+  reconciliarNuvem();
 });
 
 document.getElementById('btn-sync').addEventListener('click', function () {
   estado.config.url = document.getElementById('cfg-url').value.trim();
   estado.config.senha = document.getElementById('cfg-senha').value;
-  salvar();
-  sincronizar();
+  persistir();
+  reconciliarNuvem().then(sincronizar);
+});
+
+document.getElementById('btn-enviar-nuvem').addEventListener('click', function () {
+  estado.config.url = document.getElementById('cfg-url').value.trim();
+  estado.config.senha = document.getElementById('cfg-senha').value;
+  persistir();
+  if (!estado.atualizadoEm) { estado.atualizadoEm = Date.now(); persistir(); }
+  ultimoEnviadoEm = 0; /* força o envio mesmo se achar que já subiu */
+  enviarEstado();
+});
+
+document.getElementById('btn-baixar-nuvem').addEventListener('click', function () {
+  estado.config.url = document.getElementById('cfg-url').value.trim();
+  estado.config.senha = document.getElementById('cfg-senha').value;
+  persistir();
+  if (!confirm('Baixar os dados da nuvem e substituir os deste aparelho?')) return;
+  baixarEstado();
 });
 
 document.getElementById('btn-exportar').addEventListener('click', function () {
@@ -641,6 +792,8 @@ document.getElementById('importar-arquivo').addEventListener('change', function 
       var dados = JSON.parse(leitor.result);
       if (!dados || dados.versao !== 1) throw new Error('formato');
       estado = dados;
+      if (!estado.config) estado.config = { url: '', senha: '' };
+      if (typeof estado.atualizadoEm !== 'number') estado.atualizadoEm = 0;
       if (!estado.cartoesPagosPorCiclo) estado.cartoesPagosPorCiclo = {};
       if (!estado.valoresVariaveisPorCiclo) estado.valoresVariaveisPorCiclo = {};
       (estado.compras || []).forEach(function (c) {
@@ -882,8 +1035,12 @@ if ('serviceWorker' in navigator) {
 }
 
 document.getElementById('btn-sync2').addEventListener('click', function () { sincronizar(); });
-/* Sincroniza sozinho ao abrir, se a Config já estiver preenchida. */
-if (estado.config.url && estado.config.senha) setTimeout(sincronizar, 800);
+/* Ao abrir: reconcilia o estado com a nuvem e depois sincroniza as compras. */
+if (configPreenchida()) {
+  setTimeout(function () { reconciliarNuvem().then(sincronizar); }, 800);
+}
+/* Voltou a internet: sobe o que ficou pendente (ou baixa, se a nuvem venceu). */
+window.addEventListener('online', function () { reconciliarNuvem(); });
 
 
 document.getElementById('btn-add-poupanca').addEventListener('click', function () {
