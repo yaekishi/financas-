@@ -106,6 +106,19 @@ li.fora-do-ciclo { opacity: .45; }
   border:1px solid var(--borda); border-radius:20px; padding:26px 22px}
 .login-caixa h1{margin:0 0 6px; font-size:30px; letter-spacing:-.5px}
 .login-erro{color:var(--vermelho); font-size:14px; min-height:20px; margin:8px 0 0}
+.login-pessoas{display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:14px}
+.login-pessoa{display:flex; flex-direction:column; align-items:center; gap:6px;
+  padding:20px 10px 16px; border-radius:18px; border:1px solid var(--borda);
+  background:var(--card2); color:var(--texto); font-family:inherit; font-size:18px;
+  font-weight:700; cursor:pointer; min-height:132px}
+.login-pessoa small{color:var(--muted); font-size:12px; font-weight:600}
+.login-pessoa:active{transform:scale(.97)}
+.login-avatar{width:56px; height:56px; border-radius:50%; display:flex;
+  align-items:center; justify-content:center; font-size:26px; font-weight:800; color:#fff}
+.avatar-sidney{background:linear-gradient(135deg,#7c3aed,#06b6d4);
+  box-shadow:0 0 18px rgba(124,58,237,.55)}
+.avatar-fernanda{background:linear-gradient(135deg,#db2777,#7c3aed);
+  box-shadow:0 0 18px rgba(219,39,119,.5)}
 body.bloqueado header, body.bloqueado main, body.bloqueado #abas{visibility:hidden}
 #selo-leitura{display:flex; align-items:center; gap:10px; margin-top:8px}
 .selo{background:var(--card2); border:1px solid var(--borda); color:var(--amarelo);
@@ -248,3 +261,11 @@ input,select{min-height:44px;border-radius:12px}
 .cartao-nome-btn{overflow:hidden}
 .cartao-nome-btn h2{flex:0 1 auto}
 .cartao-cab .moeda{flex:none;margin-left:8px}
+
+/* Automações: estimada, previsão, evolução e aviso de ciclo */
+.aviso-ciclo{margin-top:8px;padding:10px 12px;border:1px solid var(--verde);border-radius:12px;color:var(--verde);font-size:14px}
+.cartao-estimada{margin-top:8px;color:var(--muted);font-size:14px}
+.cartao-estimada-nota{font-size:13px;margin-top:4px}
+.grafico-evolucao-svg{width:100%;height:auto;display:block}
+.evolucao-valor{fill:var(--texto);font-size:10px;font-weight:700}
+.evolucao-rotulo{fill:var(--muted);font-size:11px}

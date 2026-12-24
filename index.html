@@ -18,9 +18,27 @@
 <div id="tela-login" style="display:none">
   <div class="login-caixa">
     <div class="topo-linha" style="display:flex;align-items:center"><h1 style="margin:0">Finanças</h1><button id="btn-atualizar-app" aria-label="Atualizar o app" title="Atualizar o app" style="margin-left:12px;width:42px;height:42px;border-radius:50%;font-size:20px;background:#1c2333;border:1px solid #3a4358;vertical-align:middle;cursor:pointer">🔄</button></div>
-    <p class="muted">Digite sua senha pra entrar.</p>
-    <label>Senha<input id="login-senha" type="password" placeholder="Sua senha" autocomplete="current-password"></label>
-    <button id="btn-login" class="btn primario">Entrar</button>
+    <div id="login-escolha">
+      <p class="muted">Quem é você?</p>
+      <div class="login-pessoas">
+        <button id="btn-login-sidney" class="login-pessoa" type="button">
+          <span class="login-avatar avatar-sidney" aria-hidden="true">S</span>
+          <span>Sidney</span>
+          <small>Admin</small>
+        </button>
+        <button id="btn-login-fernanda" class="login-pessoa" type="button">
+          <span class="login-avatar avatar-fernanda" aria-hidden="true">F</span>
+          <span>Fernanda</span>
+          <small>Somente leitura</small>
+        </button>
+      </div>
+    </div>
+    <div id="login-senha-box" style="display:none">
+      <p class="muted" id="login-pessoa-txt">Digite sua senha pra entrar.</p>
+      <label>Senha<input id="login-senha" type="password" placeholder="Sua senha" autocomplete="current-password"></label>
+      <button id="btn-login" class="btn primario">Entrar</button>
+      <button id="btn-login-voltar" class="btn secundario" type="button">← Trocar de pessoa</button>
+    </div>
     <p id="login-erro" class="login-erro"></p>
   </div>
 </div>
@@ -36,6 +54,7 @@
     <span class="heartbeat-bolinha"></span><span id="heartbeat-topo-txt">URL não configurada</span>
   </div>
   <div id="aviso-restaurado" class="muted" style="display:none"></div>
+  <div id="aviso-ciclo" class="aviso-ciclo" style="display:none"></div>
 </header>
 
 <main>
@@ -48,8 +67,9 @@
       <div class="resumo-linha"><span>Cartões (faturas SEK)</span><strong id="mes-cartoes">0 kr</strong></div>
       <div class="resumo-linha total-mes"><span>TOTAL DO MÊS</span><strong id="mes-total">0 kr</strong></div>
       <div class="resumo-linha"><span>Falta pagar no mês</span><strong id="mes-falta" class="amarelo">0 kr</strong></div>
+      <div class="resumo-linha"><span>Previsão até o próximo salário</span><strong id="mes-previsao">0 kr</strong></div>
       <div class="resumo-linha" id="mes-brl-linha" style="display:none"><span>Nubank — férias no Brasil, fora das contas (R$)</span><strong id="mes-brl">R$ 0</strong></div>
-      <button type="button" class="btn-info" aria-label="Informações" data-info="Total do mês = contas fixas do ciclo + faturas dos cartões em SEK. As compras individuais não somam aqui — a fatura já representa elas (sem dupla contagem). Nubank em R$ nunca entra em nenhuma conta final — é só das férias no Brasil.">i</button>
+      <button type="button" class="btn-info" aria-label="Informações" data-info="Total do mês = contas fixas do ciclo + faturas dos cartões em SEK. As compras individuais não somam aqui — a fatura já representa elas (sem dupla contagem). Se a fatura digitada de um cartão estiver zerada e houver compras reais, o total usa a fatura estimada pelas compras, com selo (estimada); digite a fatura no ✏️ quando fechar. Previsão até o próximo salário = falta pagar + média diária de compras reais do ciclo × dias restantes: é estimativa pelo ritmo atual, não promessa. Nubank em R$ nunca entra em nenhuma conta final — é só das férias no Brasil.">i</button>
       <div class="barra"><div id="fixas-barra"></div></div>
       <div id="fixas-progresso-txt" class="muted"></div>
     </div>
@@ -64,7 +84,7 @@
       <div class="resumo-linha"><span>Já pago</span><strong id="cartoes-pago" class="verde">0 kr</strong></div>
       <div class="resumo-linha"><span>Falta pagar</span><strong id="cartoes-falta" class="amarelo">0 kr</strong></div>
       <div class="resumo-linha" id="cartoes-brl-linha" style="display:none"><span>Nubank — férias no Brasil, fora das contas (R$)</span><strong id="cartoes-brl">R$ 0</strong></div>
-      <button type="button" class="btn-info" aria-label="Informações" data-info="Confirme o pagamento de cada cartão quando pagar a fatura. Isso entra no TOTAL DO MÊS da aba Fixas.">i</button>
+      <button type="button" class="btn-info" aria-label="Informações" data-info="Confirme o pagamento de cada cartão quando pagar a fatura. Isso entra no TOTAL DO MÊS da aba Fixas. Estimada pelas compras = soma das compras reais daquele cartão neste ciclo. Vale a fatura digitada; só se ela estiver zerada é que a estimada entra nos totais, com selo (estimada).">i</button>
     </div>
     <div id="lista-cartoes"></div>
 
@@ -87,7 +107,7 @@
     </div>
     <div class="card" id="card-fila">
       <h2 id="fila-titulo">Aguardando classificação (0)</h2>
-      <button type="button" class="btn-info" aria-label="Informações" data-info="Diga o que foi e toque no setor — ou responda no WhatsApp que a classificação volta sincronizada.">i</button>
+      <button type="button" class="btn-info" aria-label="Informações" data-info="Diga o que foi e toque no setor — ou responda no WhatsApp que a classificação volta sincronizada. O app aprende: classificou uma loja uma vez, as próximas compras da mesma loja já entram classificadas sozinhas, fora da fila.">i</button>
       <div id="lista-fila"></div>
     </div>
     <div class="card">
@@ -95,6 +115,11 @@
       <div id="grafico-setores"></div>
       <div id="legenda-setores"></div>
       <p class="muted" id="setores-brl"></p>
+    </div>
+    <div class="card">
+      <h2>Evolução por ciclo</h2>
+      <button type="button" class="btn-info" aria-label="Informações" data-info="Total do mês (fixas + faturas SEK) de cada ciclo fechado e do ciclo atual, em roxo. Na virada do salário o app fecha o ciclo anterior sozinho, avança os parcelados e lança o aporte automático das poupanças.">i</button>
+      <div id="grafico-evolucao"></div>
     </div>
     <div class="card"><button type="button" class="btn-detalhes" data-detalhes="credito"><span>Crédito</span><span class="btn-detalhes-seta">›</span></button></div>
     <div class="card"><button type="button" class="btn-detalhes" data-detalhes="debito"><span>Débito</span><span class="btn-detalhes-seta">›</span></button></div>

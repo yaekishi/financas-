@@ -9,6 +9,15 @@ function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
+function garantirAutomacoes(e) {
+  if (!e.regrasSetor || typeof e.regrasSetor !== 'object' || Array.isArray(e.regrasSetor)) e.regrasSetor = {};
+  if (!Array.isArray(e.historicoCiclos)) e.historicoCiclos = [];
+  if (e.ultimoCicloVisto === undefined) e.ultimoCicloVisto = null;
+  (e.poupancas || []).forEach(function (p) {
+    if (p.ultimoAporteCiclo === undefined) p.ultimoAporteCiclo = null;
+  });
+  return e;
+}
 function estadoInicial() {
   var fixasSeed = [
     { nome: 'Aluguel' }, { nome: 'Eletricidade', variavel: true, vencimento: 30 },
@@ -41,6 +50,9 @@ function estadoInicial() {
       { id: uid(), nome: 'Emergência', meta: 0, guardado: 0, aporteMensal: 0 },
       { id: uid(), nome: 'PC gamer', meta: 0, guardado: 0, aporteMensal: 0 }
     ],
+    regrasSetor: {}, /* { lojaNormalizada: setor } classificação que aprende */
+    historicoCiclos: [], /* snapshots de ciclos fechados */
+    ultimoCicloVisto: null, /* chave do último ciclo aberto (virada) */
     acesso: null, /* {editorHash, leitorHash} SHA-256 das senhas do app; null = sem login */
     atualizadoEm: 0, /* timestamp ms da última alteração; 0 = nunca sincronizou */
     config: { url: '', senha: '' }
@@ -91,6 +103,7 @@ try {
   if (!estado.acesso || typeof estado.acesso !== 'object' ||
       (!estado.acesso.editorHash && !estado.acesso.leitorHash)) estado.acesso = null;
   if (!estado.compras) estado.compras = [];
+  garantirAutomacoes(estado);
   estado.compras.forEach(function (c) {
     if (c.setor === undefined) c.setor = null;
     if (c.descricao === undefined) c.descricao = '';
@@ -128,24 +141,65 @@ function enviarClassificacao(compra) {
       id: compra.id, descricao: compra.descricao || '', setor: compra.setor || '' })
   }).catch(function () { /* fire-and-forget */ });
 }
+function normalizarLoja(loja) {
+  return String(loja || '').toLowerCase().normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function aprenderRegraSetor(compra, setor) {
+  if (!podeEditar() || !compra || !setor) return;
+  garantirAutomacoes(estado);
+  var chave = normalizarLoja(compra.loja);
+  if (chave) estado.regrasSetor[chave] = setor;
+}
+function aplicarRegraSetor(compra) {
+  if (!podeEditar() || !compra || compra.setor) return false;
+  garantirAutomacoes(estado);
+  var setor = estado.regrasSetor[normalizarLoja(compra.loja)];
+  if (!setor) return false;
+  compra.setor = setor;
+  return true;
+}
 function classificarCompra(compra, setor, descricao) {
   if (!podeEditar()) return;
   compra.setor = setor;
   if (descricao !== undefined) compra.descricao = descricao;
+  aprenderRegraSetor(compra, setor);
+  /* Outras pendentes da mesma loja já saem da fila sozinhas. */
+  var outras = [];
+  estado.compras.forEach(function (c) {
+    if (c !== compra && aplicarRegraSetor(c)) outras.push(c);
+  });
   salvar(); renderCompras(); enviarClassificacao(compra);
+  outras.forEach(enviarClassificacao);
 }
 function cartoesPagosDoCiclo(chave) {
   if (!estado.cartoesPagosPorCiclo) estado.cartoesPagosPorCiclo = {};
   if (!estado.cartoesPagosPorCiclo[chave]) estado.cartoesPagosPorCiclo[chave] = {};
   return estado.cartoesPagosPorCiclo[chave];
 }
+/* Fatura estimada: soma das compras REAIS (não históricas) do cartão no
+   ciclo. Regra dos totais: vale a fatura digitada; só se ela estiver
+   zerada e houver compras é que a estimada entra, com selo "estimada". */
+function faturaEstimadaCartao(cartao, ciclo) {
+  return comprasDoCiclo(cartao.id, ciclo)
+    .filter(function (c) { return !ehHistorico(c); })
+    .reduce(function (soma, c) { return soma + (Number(c.valor) || 0); }, 0);
+}
+function faturaEfetivaCartao(cartao, ciclo) {
+  var digitada = Number(cartao.fatura) || 0;
+  var estimada = faturaEstimadaCartao(cartao, ciclo);
+  var usaEstimada = digitada === 0 && estimada > 0;
+  return { valor: usaEstimada ? estimada : digitada, digitada: digitada,
+    estimada: estimada, usaEstimada: usaEstimada };
+}
 function totaisCartoes(ciclo) {
   var pagos = cartoesPagosDoCiclo(ciclo.chave);
-  var r = { sek: 0, sekPago: 0, brl: 0, brlPago: 0 };
+  var r = { sek: 0, sekPago: 0, brl: 0, brlPago: 0, sekEstimada: false, brlEstimada: false };
   estado.cartoes.forEach(function (c) {
-    var v = Number(c.fatura) || 0;
-    if (c.moeda === 'BRL') { r.brl += v; if (pagos[c.id]) r.brlPago += v; }
-    else { r.sek += v; if (pagos[c.id]) r.sekPago += v; }
+    var f = faturaEfetivaCartao(c, ciclo);
+    var v = f.valor;
+    if (c.moeda === 'BRL') { r.brl += v; if (pagos[c.id]) r.brlPago += v; if (f.usaEstimada) r.brlEstimada = true; }
+    else { r.sek += v; if (pagos[c.id]) r.sekPago += v; if (f.usaEstimada) r.sekEstimada = true; }
   });
   return r;
 }
@@ -184,6 +238,7 @@ function estadoValido(e) {
   return !!(e && e.versao === 1 && Array.isArray(e.fixas) && Array.isArray(e.cartoes));
 }
 function normalizarEstado(e) {
+  garantirAutomacoes(e);
   if (!e.valoresVariaveisPorCiclo) e.valoresVariaveisPorCiclo = {};
   if (!e.pagosPorCiclo) e.pagosPorCiclo = {};
   if (!e.cartoesPagosPorCiclo) e.cartoesPagosPorCiclo = {};
@@ -466,6 +521,7 @@ function salvar() {
    só o modo ('editor'/'leitor') fica no localStorage da sessão, lembrando o login neste aparelho. */
 var CHAVE_SESSAO = 'financas-modo-acesso';
 var modoAcesso = null; /* 'editor' | 'leitor' | null (bloqueado) */
+var pessoaLogin = null; /* quem foi selecionado na tela de login: 'editor' (Sidney) | 'leitor' (Fernanda) */
 
 function acessoDefinido() {
   return !!(estado.acesso && (estado.acesso.editorHash || estado.acesso.leitorHash));
@@ -559,6 +615,7 @@ function aplicarPermissoes() {
   document.body.classList.toggle('bloqueado', estaBloqueado());
   document.getElementById('selo-leitura').style.display = leitor ? '' : 'none';
   document.getElementById('tela-login').style.display = estaBloqueado() ? '' : 'none';
+  if (estaBloqueado() && !pessoaLogin) atualizarEscolhaLogin();
   document.getElementById('btn-sair-config').style.display = acessoDefinido() ? '' : 'none';
   document.getElementById('acesso-status').textContent = acessoDefinido()
     ? 'Login ativo neste aparelho' + (leitor ? ' — você entrou em somente leitura.' :
@@ -583,12 +640,49 @@ function aplicarPermissoes() {
   });
 }
 
+/* Tela de login em duas etapas: primeiro selecionar quem é
+   (Sidney = admin/editor, Fernanda = somente leitura), depois a
+   senha daquela pessoa. Se só um acesso estiver definido, vai
+   direto pra senha dele, sem mostrar a escolha. */
+function atualizarEscolhaLogin() {
+  var temEditor = !!(estado.acesso && estado.acesso.editorHash);
+  var temLeitor = !!(estado.acesso && estado.acesso.leitorHash);
+  document.getElementById('btn-login-sidney').style.display = temEditor ? '' : 'none';
+  document.getElementById('btn-login-fernanda').style.display = temLeitor ? '' : 'none';
+  if (temEditor && !temLeitor) selecionarPessoaLogin('editor', true);
+  else if (temLeitor && !temEditor) selecionarPessoaLogin('leitor', true);
+  else if (!pessoaLogin) {
+    document.getElementById('login-escolha').style.display = '';
+    document.getElementById('login-senha-box').style.display = 'none';
+  }
+}
+function selecionarPessoaLogin(modo, semFoco) {
+  pessoaLogin = modo;
+  document.getElementById('login-escolha').style.display = 'none';
+  document.getElementById('login-senha-box').style.display = '';
+  document.getElementById('login-pessoa-txt').textContent = modo === 'editor'
+    ? 'Olá, Sidney! Digite a senha admin pra entrar.'
+    : 'Olá, Fernanda! Digite sua senha pra entrar.';
+  document.getElementById('login-senha').value = '';
+  document.getElementById('login-erro').textContent = '';
+  /* Com um acesso só, não há pra quem trocar. */
+  var dois = estado.acesso && estado.acesso.editorHash && estado.acesso.leitorHash;
+  document.getElementById('btn-login-voltar').style.display = dois ? '' : 'none';
+  if (!semFoco) setTimeout(function () { document.getElementById('login-senha').focus(); }, 50);
+}
+function voltarEscolhaLogin() {
+  pessoaLogin = null;
+  document.getElementById('login-senha').value = '';
+  document.getElementById('login-erro').textContent = '';
+  atualizarEscolhaLogin();
+}
 function mostrarLogin() {
   modoAcesso = null;
+  pessoaLogin = null;
   document.getElementById('login-senha').value = '';
   document.getElementById('login-erro').textContent = '';
   aplicarPermissoes();
-  setTimeout(function () { document.getElementById('login-senha').focus(); }, 50);
+  atualizarEscolhaLogin();
 }
 function sair() {
   pararHeartbeat();
@@ -601,20 +695,25 @@ function sair() {
 function tentarLogin() {
   var senha = document.getElementById('login-senha').value;
   var erro = document.getElementById('login-erro');
+  if (!pessoaLogin) { erro.textContent = 'Selecione quem é você.'; return; }
   if (!senha) { erro.textContent = 'Digite a senha.'; return; }
   sha256Hex(senha).then(function (hash) {
-    var modo = null;
-    if (estado.acesso && hash === estado.acesso.editorHash) modo = 'editor';
-    else if (estado.acesso && hash === estado.acesso.leitorHash) modo = 'leitor';
+    /* Só a senha da pessoa selecionada entra: Sidney com a admin
+       (editor), Fernanda com a de visualização (leitor). */
+    var esperado = estado.acesso &&
+      (pessoaLogin === 'editor' ? estado.acesso.editorHash : estado.acesso.leitorHash);
+    var modo = (esperado && hash === esperado) ? pessoaLogin : null;
     if (!modo) {
       erro.textContent = 'Senha incorreta. Tente de novo.';
       document.getElementById('login-senha').value = '';
       return;
     }
     modoAcesso = modo;
+    pessoaLogin = null;
     guardarModoSessao(modo);
     document.getElementById('login-senha').value = '';
     erro.textContent = '';
+    verificarViradaCiclo();
     renderTudo();
     iniciarHeartbeat();
     /* Entrou: sincroniza (leitor só baixa; editor reconcilia normal). */
@@ -641,6 +740,9 @@ function inicializarAcesso() {
   else modoAcesso = modoDaSessao(); /* null = pede login */
 }
 
+document.getElementById('btn-login-sidney').addEventListener('click', function () { selecionarPessoaLogin('editor'); });
+document.getElementById('btn-login-fernanda').addEventListener('click', function () { selecionarPessoaLogin('leitor'); });
+document.getElementById('btn-login-voltar').addEventListener('click', voltarEscolhaLogin);
 document.getElementById('btn-login').addEventListener('click', tentarLogin);
 document.getElementById('login-senha').addEventListener('keydown', function (ev) {
   if (ev.key === 'Enter') tentarLogin();
@@ -816,6 +918,125 @@ function fmtValor(v, moeda) {
   var n = Number(v) || 0;
   var txt = n.toLocaleString('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return moeda === 'BRL' ? 'R$ ' + txt : txt + ' kr';
+}
+
+
+/* ---------- Automações de ciclo ----------
+   Virada: ao abrir num ciclo novo, fecha o anterior (snapshot), avança
+   parcelados e lança aporte automático das poupanças — uma vez por
+   ciclo, só no aparelho editor. Leitor só vê o resultado. */
+var MESES_LONGOS = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+function cicloPorChave(chave) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(chave || ''));
+  if (!m) return null;
+  var inicio = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  var proximo = payday(inicio.getFullYear(), inicio.getMonth() + 1);
+  return { inicio: inicio, proximo: proximo, chave: chave,
+    diasRestantes: Math.max(0, Math.round((proximo - new Date()) / 86400000)) };
+}
+function totaisGeraisCiclo(ciclo) {
+  var pagos = (estado.pagosPorCiclo && estado.pagosPorCiclo[ciclo.chave]) || {};
+  var totalFixas = 0, fixasPagas = 0;
+  estado.fixas.forEach(function (f) {
+    if (!devidoNesteCiclo(f, ciclo)) return;
+    var v = valorNoCiclo(f, ciclo);
+    totalFixas += v;
+    if (pagos[f.id]) fixasPagas += v;
+  });
+  var tc = totaisCartoes(ciclo);
+  var porSetor = {};
+  estado.compras.forEach(function (c) {
+    var d = new Date(c.data);
+    if (isNaN(d) || d < ciclo.inicio || d >= ciclo.proximo) return;
+    if (c.moeda === 'BRL') return; /* Nubank fora das contas */
+    if (ehHistorico(c) && !c.setor) return;
+    var chave = c.setor || 'Sem setor';
+    porSetor[chave] = (porSetor[chave] || 0) + (Number(c.valor) || 0);
+  });
+  return { totalFixas: totalFixas, fixasPagas: fixasPagas,
+    totalCartoes: tc.sek, cartoesPagos: tc.sekPago, cartoesEstimada: tc.sekEstimada,
+    totalMes: totalFixas + tc.sek,
+    faltaPagar: (totalFixas - fixasPagas) + (tc.sek - tc.sekPago),
+    porSetor: porSetor };
+}
+function mostrarAvisoCiclo(txt) {
+  var el = document.getElementById('aviso-ciclo');
+  if (!el) return;
+  el.textContent = txt;
+  el.style.display = '';
+}
+function verificarViradaCiclo() {
+  garantirAutomacoes(estado);
+  if (estaBloqueado() || !podeEditar()) return false; /* leitor nunca grava */
+  var atual = cicloAtual();
+  if (!estado.ultimoCicloVisto) {
+    /* Primeiro registro (ou estado importado antigo): só anota o ciclo
+       atual, sem fechar nada — virada só com ciclo anterior registrado. */
+    estado.ultimoCicloVisto = atual.chave;
+    persistir();
+    return false;
+  }
+  if (estado.ultimoCicloVisto === atual.chave) return false;
+  var anterior = cicloPorChave(estado.ultimoCicloVisto);
+  if (!anterior || anterior.inicio >= atual.inicio) {
+    estado.ultimoCicloVisto = atual.chave;
+    persistir();
+    return false;
+  }
+  var ciclosPassados = Math.max(1,
+    (atual.inicio.getFullYear() - anterior.inicio.getFullYear()) * 12 +
+    (atual.inicio.getMonth() - anterior.inicio.getMonth()));
+  /* Snapshot do ciclo que fechou (idempotente por chave). */
+  if (!estado.historicoCiclos.some(function (h) { return h.chave === anterior.chave; })) {
+    var t = totaisGeraisCiclo(anterior);
+    estado.historicoCiclos.push({ chave: anterior.chave,
+      rotulo: MESES_LONGOS[anterior.inicio.getMonth()] + '/' + anterior.inicio.getFullYear(),
+      totalFixas: t.totalFixas, totalCartoes: t.totalCartoes, totalMes: t.totalMes,
+      faltaPagar: t.faltaPagar, porSetor: t.porSetor, fechadoEm: new Date().toISOString() });
+    estado.historicoCiclos.sort(function (a, b) { return a.chave < b.chave ? -1 : 1; });
+  }
+  /* Parcelados avançam uma parcela por ciclo passado, sem passar do total. */
+  garantirParcelados();
+  var avancaram = [];
+  estado.parcelados.forEach(function (parc) {
+    if (parc.parcelaAtual < parc.parcelaTotal) {
+      parc.parcelaAtual = Math.min(parc.parcelaTotal, parc.parcelaAtual + ciclosPassados);
+      avancaram.push(parc.nome + ' ' + parc.parcelaAtual + '/' + parc.parcelaTotal);
+    }
+  });
+  /* Aporte automático: uma vez por ciclo, por meta. */
+  var aportes = [];
+  (estado.poupancas || []).forEach(function (poup) {
+    var aporte = Number(poup.aporteMensal) || 0;
+    if (aporte > 0 && poup.ultimoAporteCiclo !== atual.chave) {
+      poup.guardado = (Number(poup.guardado) || 0) + aporte * ciclosPassados;
+      poup.ultimoAporteCiclo = atual.chave;
+      aportes.push(poup.nome + ' +' + fmtValor(aporte * ciclosPassados, 'SEK'));
+    }
+  });
+  estado.ultimoCicloVisto = atual.chave;
+  salvar();
+  var aviso = 'Ciclo novo: ' + MESES_LONGOS[atual.inicio.getMonth()] + ' — anterior fechado.';
+  if (avancaram.length) aviso += ' Parcelados: ' + avancaram.join(', ') + '.';
+  if (aportes.length) aviso += ' Aporte automático: ' + aportes.join(', ') + '.';
+  mostrarAvisoCiclo(aviso);
+  return true;
+}
+/* Previsão até o próximo salário: falta pagar + ritmo diário de compras
+   reais em SEK do ciclo × dias restantes. É estimativa, não promessa. */
+function previsaoMes(ciclo, faltaPagar) {
+  var hoje = new Date();
+  hoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  var diasPassados = Math.max(1, Math.round((hoje - ciclo.inicio) / 86400000) + 1);
+  var comprasReais = 0;
+  estado.compras.forEach(function (c) {
+    if (ehHistorico(c) || c.moeda === 'BRL') return;
+    var d = new Date(c.data);
+    if (!isNaN(d) && d >= ciclo.inicio && d < ciclo.proximo) comprasReais += Number(c.valor) || 0;
+  });
+  var mediaDiaria = comprasReais / diasPassados;
+  return { valor: faltaPagar + mediaDiaria * ciclo.diasRestantes,
+    mediaDiaria: mediaDiaria, comprasReais: comprasReais, diasPassados: diasPassados };
 }
 
 /* ---------- Topo ---------- */
@@ -1101,10 +1322,12 @@ function renderFixas() {
   document.getElementById('fixas-pago').textContent = fmtValor(totalPago, 'SEK');
   document.getElementById('fixas-falta').textContent = fmtValor(total - totalPago, 'SEK');
   var tc = totaisCartoes(ciclo);
-  document.getElementById('mes-cartoes').textContent = fmtValor(tc.sek, 'SEK');
+  document.getElementById('mes-cartoes').textContent = fmtValor(tc.sek, 'SEK') + (tc.sekEstimada ? ' (estimada)' : '');
   document.getElementById('mes-total').textContent = fmtValor(total + tc.sek, 'SEK');
-  document.getElementById('mes-falta').textContent =
-    fmtValor((total - totalPago) + (tc.sek - tc.sekPago), 'SEK');
+  var faltaMes = (total - totalPago) + (tc.sek - tc.sekPago);
+  document.getElementById('mes-falta').textContent = fmtValor(faltaMes, 'SEK');
+  var prev = previsaoMes(ciclo, faltaMes);
+  document.getElementById('mes-previsao').textContent = fmtValor(prev.valor, 'SEK');
   var linhaBrl = document.getElementById('mes-brl-linha');
   linhaBrl.style.display = tc.brl > 0 ? '' : 'none';
   document.getElementById('mes-brl').textContent = fmtValor(tc.brl, 'BRL') +
@@ -1197,12 +1420,15 @@ function abrirDetalhesCartao(cartao) {
   var totalCompras = compras.reduce(function (soma, c) { return soma + (Number(c.valor) || 0); }, 0);
   document.getElementById('modal-cartao-titulo').textContent = cartao.nome;
   var resumo = document.getElementById('modal-cartao-resumo');
+  var faturaDet = faturaEfetivaCartao(cartao, ciclo);
   resumo.innerHTML =
     '<div class="resumo-linha"><span>Fatura atual</span><strong></strong></div>' +
+    '<div class="resumo-linha"><span>Estimada pelas compras</span><strong></strong></div>' +
     '<div class="resumo-linha"><span>Compras neste ciclo</span><strong></strong></div>';
   var valores = resumo.querySelectorAll('strong');
-  valores[0].textContent = fmtValor(cartao.fatura, cartao.moeda);
-  valores[1].textContent = fmtValor(totalCompras, cartao.moeda);
+  valores[0].textContent = fmtValor(faturaDet.valor, cartao.moeda) + (faturaDet.usaEstimada ? ' (estimada)' : '');
+  valores[1].textContent = fmtValor(faturaDet.estimada, cartao.moeda);
+  valores[2].textContent = fmtValor(totalCompras, cartao.moeda);
   var vazio = document.getElementById('modal-cartao-vazio');
   if (!reais.length) {
     vazio.textContent = 'Ainda sem compras detalhadas — quando o Apple Pay registrar, elas aparecem aqui.' +
@@ -1237,7 +1463,7 @@ function renderCartoes() {
   var ciclo = cicloAtual();
   var pagosCartao = cartoesPagosDoCiclo(ciclo.chave);
   var tc = totaisCartoes(ciclo);
-  document.getElementById('cartoes-total').textContent = fmtValor(tc.sek, 'SEK');
+  document.getElementById('cartoes-total').textContent = fmtValor(tc.sek, 'SEK') + (tc.sekEstimada ? ' (estimada)' : '');
   document.getElementById('cartoes-pago').textContent = fmtValor(tc.sekPago, 'SEK');
   document.getElementById('cartoes-falta').textContent = fmtValor(tc.sek - tc.sekPago, 'SEK');
   document.getElementById('cartoes-brl-linha').style.display = tc.brl > 0 ? '' : 'none';
@@ -1275,9 +1501,24 @@ function renderCartoes() {
     /* Fatura em destaque: é a informação principal do card */
     var linhaFatura = document.createElement('div');
     linhaFatura.className = 'cartao-fatura';
+    var fatura = faturaEfetivaCartao(cartao, ciclo);
     linhaFatura.innerHTML = '<span>Fatura</span><strong></strong>';
-    linhaFatura.querySelector('strong').textContent = fmtValor(cartao.fatura, cartao.moeda);
+    linhaFatura.querySelector('span').textContent = fatura.usaEstimada ? 'Fatura (estimada)' : 'Fatura';
+    linhaFatura.querySelector('strong').textContent = fmtValor(fatura.valor, cartao.moeda);
     card.appendChild(linhaFatura);
+    if (fatura.estimada > 0) {
+      var linhaEstimada = document.createElement('div');
+      linhaEstimada.className = 'resumo-linha cartao-estimada';
+      linhaEstimada.innerHTML = '<span>Estimada pelas compras</span><strong></strong>';
+      linhaEstimada.querySelector('strong').textContent = fmtValor(fatura.estimada, cartao.moeda);
+      card.appendChild(linhaEstimada);
+      if (fatura.usaEstimada) {
+        var notaEstimada = document.createElement('div');
+        notaEstimada.className = 'muted cartao-estimada-nota';
+        notaEstimada.textContent = 'Fatura digitada zerada: o total do mês usa a estimada. Digite a fatura no ✏️ quando fechar.';
+        card.appendChild(notaEstimada);
+      }
+    }
 
     var acoesCartao = document.createElement('div');
     acoesCartao.className = 'acoes-item acoes-cartao';
@@ -1447,8 +1688,10 @@ function aplicarEstadoNuvem(novo, atualizadoEm) {
   if (!estado.compras) estado.compras = [];
   if (!estado.acesso || typeof estado.acesso !== 'object' ||
       (!estado.acesso.editorHash && !estado.acesso.leitorHash)) estado.acesso = null;
+  garantirAutomacoes(estado);
   ultimoEnviadoEm = estado.atualizadoEm;
   persistir(); /* sem salvar(): não carimba nem reenvia */
+  verificarViradaCiclo(); /* editor fecha ciclo atrasado vindo da nuvem; leitor não grava */
   renderTudo();
   verificarAcessoAposEstado();
 }
@@ -1536,7 +1779,7 @@ function sincronizar() {
       var local = existentes[String(c.id)];
       if (local) {
         /* classificação vinda do script (WhatsApp/IA) vence a local */
-        if (c.setor && c.setor !== local.setor) { local.setor = c.setor; atualizadas++; }
+        if (c.setor && c.setor !== local.setor) { local.setor = c.setor; aprenderRegraSetor(local, c.setor); atualizadas++; }
         if (c.descricao && c.descricao !== local.descricao) { local.descricao = c.descricao; atualizadas++; }
         if (c.titular && c.titular !== local.titular) { local.titular = c.titular; atualizadas++; }
         return;
@@ -1549,6 +1792,7 @@ function sincronizar() {
         cartaoId: cartaoId, origem: 'applepay',
         setor: c.setor || null, descricao: c.descricao || '', titular: c.titular || ''
       };
+      aplicarRegraSetor(nova); /* loja conhecida já entra classificada, fora da fila */
       estado.compras.push(nova);
       existentes[nova.id] = nova;
       novas++;
@@ -1593,10 +1837,12 @@ document.getElementById('btn-add-compra').addEventListener('click', function () 
   var cartaoId = document.getElementById('compra-cartao').value;
   if (!loja || isNaN(valor) || valor <= 0) { alert('Preencha loja e um valor maior que zero.'); return; }
   var cartao = estado.cartoes.filter(function (c) { return c.id === cartaoId; })[0];
-  estado.compras.push({
+  var compraManual = {
     id: 'manual-' + uid(), data: new Date().toISOString(), loja: loja,
     valor: valor, moeda: cartao ? cartao.moeda : 'SEK', cartaoId: cartaoId, origem: 'manual', setor: null, descricao: '', titular: ''
-  });
+  };
+  aplicarRegraSetor(compraManual);
+  estado.compras.push(compraManual);
   document.getElementById('compra-loja').value = '';
   document.getElementById('compra-valor').value = '';
   salvar(); renderCartoes(); renderCompras();
@@ -1665,6 +1911,7 @@ document.getElementById('importar-arquivo').addEventListener('change', function 
       if (typeof estado.atualizadoEm !== 'number') estado.atualizadoEm = 0;
       if (!estado.cartoesPagosPorCiclo) estado.cartoesPagosPorCiclo = {};
       garantirParcelados();
+      garantirAutomacoes(estado);
       if (!estado.valoresVariaveisPorCiclo) estado.valoresVariaveisPorCiclo = {};
       (estado.compras || []).forEach(function (c) {
         if (c.setor === undefined) c.setor = null;
@@ -1741,6 +1988,7 @@ function renderCompras() {
   });
   renderFila(doCiclo);
   renderGraficoSetores(doCiclo);
+  renderGraficoEvolucao(ciclo);
   aplicarPermissoes();
 }
 
@@ -1843,6 +2091,36 @@ function renderGraficoSetores(doCiclo) {
   });
 }
 
+/* Evolução: total do mês de cada ciclo fechado + ciclo atual (barras SVG). */
+function renderGraficoEvolucao(ciclo) {
+  var el = document.getElementById('grafico-evolucao');
+  if (!el) return;
+  garantirAutomacoes(estado);
+  var atual = totaisGeraisCiclo(ciclo);
+  var pontos = estado.historicoCiclos
+    .filter(function (h) { return h.chave !== ciclo.chave; })
+    .map(function (h) {
+      var c = cicloPorChave(h.chave);
+      return { rotulo: c ? MESES[c.inicio.getMonth()] : h.chave, valor: Number(h.totalMes) || 0, atual: false };
+    });
+  pontos.push({ rotulo: MESES[ciclo.inicio.getMonth()], valor: atual.totalMes, atual: true });
+  pontos = pontos.slice(-8);
+  var max = Math.max.apply(null, pontos.map(function (p) { return p.valor; }).concat([1]));
+  var larguraBarra = 44, alturaMax = 110, largura = Math.max(220, pontos.length * larguraBarra + 16);
+  var svg = '<svg viewBox="0 0 ' + largura + ' 150" class="grafico-evolucao-svg" role="img" aria-label="Evolução do total por ciclo">';
+  pontos.forEach(function (p, i) {
+    var h = Math.max(3, Math.round(p.valor / max * alturaMax));
+    var x = 8 + i * larguraBarra, y = 122 - h;
+    svg += '<rect x="' + x + '" y="' + y + '" width="30" height="' + h + '" rx="5" fill="' +
+      (p.atual ? '#bf5af2' : '#3a4358') + '"/>' +
+      '<text x="' + (x + 15) + '" y="' + (y - 5) + '" text-anchor="middle" class="evolucao-valor">' +
+      Math.round(p.valor).toLocaleString('sv-SE') + '</text>' +
+      '<text x="' + (x + 15) + '" y="140" text-anchor="middle" class="evolucao-rotulo">' + p.rotulo + '</text>';
+  });
+  svg += '</svg>';
+  el.innerHTML = svg + (pontos.length === 1
+    ? '<p class="muted">Só o ciclo atual por enquanto — os próximos ciclos entram aqui ao fechar.</p>' : '');
+}
 
 /* ---------- Aba Parcelados ---------- */
 function campoTexto(rotulo, valor, aoMudar) {
@@ -2036,7 +2314,9 @@ function renderPoupancas() {
     card.querySelector('.info').textContent =
       fmtValor(guardado, 'SEK') + (meta > 0 ? ' de ' + fmtValor(meta, 'SEK') + ' · faltam ' + fmtValor(falta, 'SEK') : ' guardados · defina a meta') +
       (meses !== null ? ' · no ritmo atual, ~' + meses + (meses === 1 ? ' mês' : ' meses') : '') +
-      (meta > 0 && falta === 0 ? ' · meta atingida 🎉' : '');
+      (meta > 0 && falta === 0 ? ' · meta atingida 🎉' : '') +
+      (p.aporteMensal > 0 ? ' · aporte automático na virada do ciclo' +
+        (p.ultimoAporteCiclo === cicloAtual().chave ? ' (já lançado neste ciclo)' : '') : '');
     var campos = card.querySelector('.campos');
     campos.appendChild(campoNumero('Meta (kr)', p.meta, function (v) { p.meta = v; salvar(); renderPoupancas(); }));
     campos.appendChild(campoNumero('Guardado (kr)', p.guardado, function (v) { p.guardado = v; salvar(); renderPoupancas(); }));
@@ -2049,6 +2329,7 @@ function renderPoupancas() {
       var v = p.aporteMensal > 0 ? p.aporteMensal : parseFloat(String(prompt('Valor do aporte (kr):') || '').replace(',', '.'));
       if (!v || isNaN(v)) return;
       p.guardado = (Number(p.guardado) || 0) + v;
+      p.ultimoAporteCiclo = cicloAtual().chave; /* não duplicar com o automático */
       salvar(); renderPoupancas();
     });
     card.appendChild(aportar);
@@ -2079,6 +2360,7 @@ function renderTudo() {
 }
 
 inicializarAcesso();
+verificarViradaCiclo();
 renderTudo();
 
 if ('serviceWorker' in navigator) {
