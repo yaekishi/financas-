@@ -934,14 +934,12 @@ function botaoPagamento(pago, rotulo, aoClicar, desabilitado) {
   return btn;
 }
 
-/* Popup de valor da conta fixa: o campo não fica aberto no item;
-   um botão discreto ✏️ abre este popup com Salvar/Cancelar. */
-var fixaEditandoId = null;
-var fixaEditandoVariavel = false;
+/* Popup de valor (fixa ou fatura do cartão): o campo não fica aberto
+   no item; um botão discreto ✏️ abre este popup com Salvar/Cancelar. */
+var valorEditando = null; /* { tipo: 'fixa'|'cartao', id, variavel } */
 function abrirPopupValorFixa(f, variavel, ciclo) {
   if (!podeEditar()) return;
-  fixaEditandoId = f.id;
-  fixaEditandoVariavel = !!variavel;
+  valorEditando = { tipo: 'fixa', id: f.id, variavel: !!variavel };
   document.getElementById('modal-valor-titulo').textContent = f.nome;
   document.getElementById('modal-valor-desc').textContent = variavel
     ? 'Informe o valor deste mês. Ele entra no total deste ciclo e vira a referência do próximo mês.'
@@ -953,31 +951,54 @@ function abrirPopupValorFixa(f, variavel, ciclo) {
   abrirModal('modal-valor');
   setTimeout(function () { input.focus(); input.select(); }, 60);
 }
-function salvarPopupValorFixa() {
-  if (!podeEditar() || !fixaEditandoId) return;
-  var f = estado.fixas.filter(function (x) { return x.id === fixaEditandoId; })[0];
-  if (!f) { fecharModal('modal-valor'); return; }
+function abrirPopupValorCartao(cartao) {
+  if (!podeEditar()) return;
+  valorEditando = { tipo: 'cartao', id: cartao.id, variavel: false };
+  document.getElementById('modal-valor-titulo').textContent = cartao.nome;
+  document.getElementById('modal-valor-desc').textContent =
+    'Fatura atual deste cartão. Ela entra no total do mês' +
+    (cartao.moeda === 'BRL' ? ' separada em R$, fora das contas em SEK.' : '.');
+  document.getElementById('modal-valor-rotulo').textContent =
+    cartao.moeda === 'BRL' ? 'Fatura atual (R$)' : 'Fatura atual (kr)';
+  var input = document.getElementById('modal-valor-input');
+  input.value = cartao.fatura === null || cartao.fatura === undefined ? '' : cartao.fatura;
+  abrirModal('modal-valor');
+  setTimeout(function () { input.focus(); input.select(); }, 60);
+}
+function salvarPopupValor() {
+  if (!podeEditar() || !valorEditando) return;
   var input = document.getElementById('modal-valor-input');
   var v = parseFloat(String(input.value).replace(',', '.'));
   if (isNaN(v) || v < 0) v = 0;
-  if (fixaEditandoVariavel) {
+  if (valorEditando.tipo === 'cartao') {
+    var cartao = estado.cartoes.filter(function (x) { return x.id === valorEditando.id; })[0];
+    if (!cartao) { valorEditando = null; fecharModal('modal-valor'); return; }
+    cartao.fatura = v;
+    valorEditando = null;
+    fecharModal('modal-valor');
+    salvar(); renderCartoes(); renderFixas();
+    return;
+  }
+  var f = estado.fixas.filter(function (x) { return x.id === valorEditando.id; })[0];
+  if (!f) { valorEditando = null; fecharModal('modal-valor'); return; }
+  if (valorEditando.variavel) {
     var ciclo = cicloAtual();
     if (!estado.valoresVariaveisPorCiclo) estado.valoresVariaveisPorCiclo = {};
     if (!estado.valoresVariaveisPorCiclo[ciclo.chave]) estado.valoresVariaveisPorCiclo[ciclo.chave] = {};
     estado.valoresVariaveisPorCiclo[ciclo.chave][f.id] = v;
   }
   f.valor = v; /* no variável, vira a referência do próximo mês */
-  fixaEditandoId = null;
+  valorEditando = null;
   fecharModal('modal-valor');
   salvar(); renderFixas();
 }
-document.getElementById('btn-valor-salvar').addEventListener('click', salvarPopupValorFixa);
+document.getElementById('btn-valor-salvar').addEventListener('click', salvarPopupValor);
 document.getElementById('btn-valor-cancelar').addEventListener('click', function () {
-  fixaEditandoId = null;
+  valorEditando = null;
   fecharModal('modal-valor');
 });
 document.getElementById('modal-valor-input').addEventListener('keydown', function (ev) {
-  if (ev.key === 'Enter') salvarPopupValorFixa();
+  if (ev.key === 'Enter') salvarPopupValor();
 });
 
 function renderFixas() {
@@ -1197,14 +1218,23 @@ function renderCartoes() {
       if (pagosCartao[cartao.id]) delete pagosCartao[cartao.id]; else pagosCartao[cartao.id] = true;
       salvar(); renderCartoes(); renderFixas(); renderParcelados();
     }));
+    if (podeEditar()) {
+      var btnFatura = document.createElement('button');
+      btnFatura.type = 'button';
+      btnFatura.className = 'btn-editar-valor';
+      btnFatura.textContent = '✏️';
+      btnFatura.title = 'Editar fatura';
+      btnFatura.setAttribute('aria-label', 'Editar fatura de ' + cartao.nome);
+      btnFatura.addEventListener('click', function () { abrirPopupValorCartao(cartao); });
+      acoesCartao.appendChild(btnFatura);
+    }
     card.appendChild(acoesCartao);
 
-    var campos = document.createElement('div');
-    campos.className = 'campos';
-    campos.appendChild(campoNumero('Fatura atual', cartao.fatura, function (v) {
-      cartao.fatura = v; salvar(); renderCartoes(); renderFixas();
-    }));
-    card.appendChild(campos);
+    var linhaFatura = document.createElement('div');
+    linhaFatura.className = 'resumo-linha';
+    linhaFatura.innerHTML = '<span>Fatura atual</span><strong></strong>';
+    linhaFatura.querySelector('strong').textContent = fmtValor(cartao.fatura, cartao.moeda);
+    card.appendChild(linhaFatura);
 
     var compras = comprasDoCiclo(cartao.id, ciclo);
     var totalCompras = compras.reduce(function (s, c) { return s + (Number(c.valor) || 0); }, 0);
