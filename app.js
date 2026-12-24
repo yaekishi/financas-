@@ -663,6 +663,10 @@ function nomeDoCartao(id) {
   var c = estado.cartoes.filter(function (x) { return x.id === id; })[0];
   return c ? c.nome : id;
 }
+function ehHistorico(c) {
+  return c.historico || String(c.id).indexOf('dez-') === 0 ||
+    (c.loja || '').indexOf('planilha antiga') >= 0;
+}
 function renderCompras() {
   var ciclo = cicloAtual();
   var doCiclo = estado.compras.filter(function (c) {
@@ -698,7 +702,7 @@ function renderCompras() {
 }
 
 function renderFila(doCiclo) {
-  var pendentes = doCiclo.filter(function (c) { return !c.setor; });
+  var pendentes = doCiclo.filter(function (c) { return !c.setor && !ehHistorico(c); });
   document.getElementById('fila-titulo').textContent =
     'Aguardando classificação (' + pendentes.length + ')';
   document.getElementById('card-fila').style.display = pendentes.length ? '' : 'none';
@@ -748,6 +752,7 @@ function renderFila(doCiclo) {
 function renderGraficoSetores(doCiclo) {
   var porSetor = {}, totalSek = 0, totalBrl = 0;
   doCiclo.forEach(function (c) {
+    if (ehHistorico(c)) return; /* totais antigos: sem classificação, fora do gráfico */
     var v = Number(c.valor) || 0;
     if (c.moeda === 'BRL') { totalBrl += v; return; }
     var chave = c.setor || 'Sem setor';
