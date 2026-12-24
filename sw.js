@@ -2,7 +2,7 @@
 /* Cache offline. Rede primeiro: versão nova aparece ao abrir; cache é só reserva offline.
    O cache 'financas-config' é o backup redundante da config/estado no aparelho:
    nunca é apagado na ativação e a chave dele nunca é servida nem buscada na rede. */
-var CACHE = 'financas-novo-v63';
+var CACHE = 'financas-novo-v64';
 var CACHE_BACKUP = 'financas-config';
 var ARQUIVOS = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'image.png'];
 
