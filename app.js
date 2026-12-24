@@ -630,7 +630,8 @@ function aplicarPermissoes() {
     var permitido = permitidos[el.id] || el.closest('#abas') || el.closest('#tela-login') ||
       el.classList.contains('btn-info') || el.closest('#modal-info') ||
       el.classList.contains('cartao-nome-btn') || el.closest('#modal-cartao-detalhes') ||
-      el.classList.contains('btn-voltar');
+      el.classList.contains('btn-voltar') || el.classList.contains('inicio-card') ||
+      el.classList.contains('inicio-nubank');
     if (leitor && !permitido) {
       el.disabled = true;
       el.dataset.bloqueadoLeitura = '1';
@@ -2384,8 +2385,163 @@ function renderPoupancas() {
   aplicarPermissoes();
 }
 
-var abaAtual = 'fixas';
-var RENDER_ABA = { fixas: renderFixas, cartoes: renderCartoes, compras: renderCompras,
+
+/* ---------- Aba Início (menu principal com resumos) ---------- */
+function renderInicio() {
+  var ciclo = cicloAtual();
+  var t = totaisGeraisCiclo(ciclo);
+  var tc = totaisCartoes(ciclo);
+  var nome = modoAcesso === 'leitor' ? 'Fernanda' : 'Sidney';
+  var hora = new Date().getHours();
+  var saudacao = hora < 6 ? 'Boa noite' : hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
+  document.getElementById('inicio-saudacao').textContent = saudacao + ', ' + nome + '!';
+  document.getElementById('inicio-ciclo').textContent =
+    'Ciclo de ' + MESES_LONGOS[ciclo.inicio.getMonth()];
+  document.getElementById('inicio-ciclo-datas').textContent =
+    fmtData(ciclo.inicio) + ' → ' + fmtData(ciclo.proximo) + ' · próximo salário em ' +
+    ciclo.diasRestantes + (ciclo.diasRestantes === 1 ? ' dia' : ' dias');
+  /* Anel: quanto do ciclo já passou. */
+  var hoje = new Date(); hoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  var totalDias = Math.max(1, Math.round((ciclo.proximo - ciclo.inicio) / 86400000));
+  var passados = Math.min(totalDias, Math.max(0, Math.round((hoje - ciclo.inicio) / 86400000)));
+  var circ = 2 * Math.PI * 36;
+  var anel = document.getElementById('inicio-anel-progresso');
+  anel.style.strokeDasharray = (passados / totalDias * circ) + ' ' + circ;
+  document.getElementById('inicio-dias').textContent = String(ciclo.diasRestantes);
+  document.getElementById('inicio-dias-rotulo').textContent =
+    ciclo.diasRestantes === 1 ? 'dia pro salário' : 'dias pro salário';
+
+  /* Total do mês + status. */
+  document.getElementById('inicio-total').textContent = fmtValor(t.totalMes, 'SEK');
+  var status = document.getElementById('inicio-total-status');
+  if (t.faltaPagar <= 0) {
+    status.textContent = 'Tudo pago ✓ — ciclo tranquilo';
+    status.className = 'inicio-total-status verde';
+  } else {
+    status.textContent = 'Falta pagar ' + fmtValor(t.faltaPagar, 'SEK');
+    status.className = 'inicio-total-status amarelo';
+  }
+  var pagoMes = t.totalMes - t.faltaPagar;
+  document.getElementById('inicio-total-barra').style.width =
+    (t.totalMes > 0 ? Math.min(100, Math.max(0, pagoMes / t.totalMes * 100)) : 0) + '%';
+
+  /* Fixas: total + pagas x/y. */
+  var pagos = pagosDoCiclo(ciclo.chave);
+  var qtdDevidas = 0, qtdPagas = 0;
+  estado.fixas.forEach(function (f) {
+    if (!devidoNesteCiclo(f, ciclo)) return;
+    qtdDevidas++; if (pagos[f.id]) qtdPagas++;
+  });
+  document.getElementById('inicio-fixas-valor').textContent = fmtValor(t.totalFixas, 'SEK');
+  document.getElementById('inicio-fixas-detalhe').textContent =
+    qtdPagas + ' de ' + qtdDevidas + ' pagas' +
+    (qtdDevidas && qtdPagas === qtdDevidas ? ' ✓' : '');
+
+  /* Cartões: faturas SEK + status. */
+  var pagosCartao = cartoesPagosDoCiclo(ciclo.chave);
+  var cartoesSek = estado.cartoes.filter(function (c) { return c.moeda !== 'BRL'; });
+  var cartoesPagos = cartoesSek.filter(function (c) { return pagosCartao[c.id]; }).length;
+  document.getElementById('inicio-cartoes-valor').textContent =
+    fmtValor(tc.sek, 'SEK') + (tc.sekEstimada ? ' (estimada)' : '');
+  document.getElementById('inicio-cartoes-detalhe').textContent =
+    cartoesPagos + ' de ' + cartoesSek.length + ' faturas pagas' +
+    (cartoesSek.length && cartoesPagos === cartoesSek.length ? ' ✓' : '');
+
+  /* Compras: crédito/débito do ciclo + maior setor. */
+  var credito = 0, debito = 0;
+  estado.compras.forEach(function (c) {
+    var d = new Date(c.data);
+    if (isNaN(d) || d < ciclo.inicio || d >= ciclo.proximo || c.moeda === 'BRL') return;
+    if (tipoDoCartao(c.cartaoId) === 'debito') debito += Number(c.valor) || 0;
+    else credito += Number(c.valor) || 0;
+  });
+  document.getElementById('inicio-compras-valor').textContent = fmtValor(credito + debito, 'SEK');
+  var setores = Object.keys(t.porSetor).map(function (k) { return [k, t.porSetor[k]]; })
+    .sort(function (a, b) { return b[1] - a[1]; });
+  document.getElementById('inicio-compras-detalhe').textContent =
+    'Crédito ' + fmtValor(credito, 'SEK') + ' · Débito ' + fmtValor(debito, 'SEK') +
+    (setores.length ? ' · maior: ' + setores[0][0] : '');
+
+  /* Parcelados: total/mês + próximo a terminar. */
+  garantirParcelados();
+  var proximoParc = null, ativosParc = 0;
+  estado.parcelados.forEach(function (p) {
+    var c = contasParcelado(p, ciclo);
+    if (!c.ativo) return;
+    ativosParc++;
+    if (!proximoParc || c.faltam < proximoParc.contas.faltam)
+      proximoParc = { nome: p.nome, contas: c };
+  });
+  document.getElementById('inicio-parcelados-valor').textContent =
+    fmtValor(totalParcelados(), 'SEK') + '/mês';
+  document.getElementById('inicio-parcelados-detalhe').textContent = proximoParc
+    ? 'Próximo a terminar: ' + proximoParc.nome + ' · ' + proximoParc.contas.termino
+    : 'Nenhum parcelado ativo';
+
+  /* Poupanças: guardado total + meta mais perto. */
+  var guardadoTotal = 0, metaPerto = null;
+  (estado.poupancas || []).forEach(function (p) {
+    guardadoTotal += Number(p.guardado) || 0;
+    var meta = Number(p.meta) || 0;
+    if (meta > 0) {
+      var pct = Math.min(100, Math.round((Number(p.guardado) || 0) / meta * 100));
+      if (!metaPerto || pct > metaPerto.pct) metaPerto = { nome: p.nome, pct: pct };
+    }
+  });
+  document.getElementById('inicio-poupancas-valor').textContent = fmtValor(guardadoTotal, 'SEK');
+  document.getElementById('inicio-poupancas-detalhe').textContent = metaPerto
+    ? 'Mais perto: ' + metaPerto.nome + ' · ' + metaPerto.pct + '% da meta'
+    : 'Defina uma meta pra acompanhar';
+
+  /* Previsão até o salário. */
+  var prev = previsaoMes(ciclo, t.faltaPagar);
+  document.getElementById('inicio-previsao-valor').textContent = fmtValor(prev.valor, 'SEK');
+  document.getElementById('inicio-previsao-detalhe').textContent =
+    'Falta pagar + ritmo de compras · ' + ciclo.diasRestantes +
+    (ciclo.diasRestantes === 1 ? ' dia' : ' dias') + ' restantes';
+
+  /* Mini gráfico: top 3 setores com barrinhas neon. */
+  var lista = document.getElementById('inicio-setores-lista');
+  lista.innerHTML = '';
+  if (!setores.length) {
+    var vazio = document.createElement('span');
+    vazio.className = 'inicio-setores-vazio';
+    vazio.textContent = 'Sem compras classificadas neste ciclo ainda — quando o Apple Pay registrar, os setores aparecem aqui.';
+    lista.appendChild(vazio);
+  } else {
+    var maior = setores[0][1] || 1;
+    setores.slice(0, 3).forEach(function (e) {
+      var linha = document.createElement('span');
+      linha.className = 'inicio-setor-linha';
+      var ponto = document.createElement('span'); ponto.className = 'ponto';
+      ponto.style.background = CORES_SETOR[e[0]] || '#98989f';
+      var nomeSetor = document.createElement('span'); nomeSetor.className = 'inicio-setor-nome';
+      nomeSetor.textContent = e[0];
+      var barra = document.createElement('span'); barra.className = 'inicio-setor-barra';
+      var fill = document.createElement('span');
+      fill.style.width = Math.max(4, Math.round(e[1] / maior * 100)) + '%';
+      fill.style.background = CORES_SETOR[e[0]] || '#98989f';
+      barra.appendChild(fill);
+      var valor = document.createElement('strong'); valor.textContent = fmtValor(e[1], 'SEK');
+      linha.appendChild(ponto); linha.appendChild(nomeSetor);
+      linha.appendChild(barra); linha.appendChild(valor);
+      lista.appendChild(linha);
+    });
+  }
+
+  /* Nubank: cantinho discreto, fora das contas. */
+  var nub = document.getElementById('inicio-nubank');
+  nub.style.display = tc.brl > 0 ? '' : 'none';
+  nub.textContent = 'Nubank — fora das contas: ' + fmtValor(tc.brl, 'BRL') +
+    (tc.brlPago >= tc.brl && tc.brl > 0 ? ' · pago ✓' : '') + ' ›';
+  aplicarPermissoes();
+}
+document.querySelectorAll('#aba-inicio [data-ir]').forEach(function (btn) {
+  btn.addEventListener('click', function () { irParaAba(btn.dataset.ir); });
+});
+
+var abaAtual = 'inicio';
+var RENDER_ABA = { inicio: renderInicio, fixas: renderFixas, cartoes: renderCartoes, compras: renderCompras,
   parcelados: renderParcelados, poupancas: renderPoupancas };
 function renderTudo() {
   renderTopo();
