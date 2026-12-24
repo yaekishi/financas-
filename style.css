@@ -174,3 +174,9 @@ input,select{min-height:44px;border-radius:12px}
 .parcelado-detalhes{display:grid; grid-template-columns:1fr 1fr; gap:10px 14px; margin-top:4px}
 .parcelado-detalhe span{display:block; color:var(--muted); font-size:12px; margin-bottom:2px}
 .parcelado-detalhe strong{font-size:15px}
+
+.linha-sync{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}
+.linha-sync p{margin:0}
+.linha-sync-acoes{display:flex;align-items:center;gap:10px}
+.btn-sync-icone{margin-left:0;padding:0}
+.icone-sync{width:38px;height:38px}
