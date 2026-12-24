@@ -40,6 +40,7 @@ function estadoInicial() {
       { id: uid(), nome: 'Emergência', meta: 0, guardado: 0, aporteMensal: 0 },
       { id: uid(), nome: 'PC gamer', meta: 0, guardado: 0, aporteMensal: 0 }
     ],
+    acesso: null, /* {editorHash, leitorHash} SHA-256 das senhas do app; null = sem login */
     atualizadoEm: 0, /* timestamp ms da última alteração; 0 = nunca sincronizou */
     config: { url: '', senha: '' }
   };
@@ -85,6 +86,8 @@ try {
   if (!estado.cartoesPagosPorCiclo) estado.cartoesPagosPorCiclo = {};
   if (typeof estado.atualizadoEm !== 'number') estado.atualizadoEm = 0;
   if (!estado.config) estado.config = { url: '', senha: '' };
+  if (!estado.acesso || typeof estado.acesso !== 'object' ||
+      (!estado.acesso.editorHash && !estado.acesso.leitorHash)) estado.acesso = null;
   if (!estado.compras) estado.compras = [];
   estado.compras.forEach(function (c) {
     if (c.setor === undefined) c.setor = null;
@@ -114,6 +117,7 @@ function sugerirSetor(texto) {
   return 'Outros';
 }
 function enviarClassificacao(compra) {
+  if (!podeEditar()) return; /* leitor nunca escreve no script */
   if (!estado.config.url || !estado.config.senha) return;
   fetch(estado.config.url, {
     method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -122,6 +126,7 @@ function enviarClassificacao(compra) {
   }).catch(function () { /* fire-and-forget */ });
 }
 function classificarCompra(compra, setor, descricao) {
+  if (!podeEditar()) return;
   compra.setor = setor;
   if (descricao !== undefined) compra.descricao = descricao;
   salvar(); renderCompras(); enviarClassificacao(compra);
@@ -150,10 +155,223 @@ function persistir() {
    aparelho e agenda o envio pra nuvem (debounce). Aplicar estado vindo
    da nuvem usa persistir() direto, pra não reenviar o que acabou de baixar. */
 function salvar() {
+  if (!podeEditar()) { persistir(); return; } /* leitor: só aparelho, nunca nuvem */
   estado.atualizadoEm = Date.now();
   persistir();
   agendarEnvioNuvem();
 }
+
+/* ---------- Acesso / login (editor x somente leitura) ----------
+   estado.acesso guarda só os hashes SHA-256 das senhas do app:
+   { editorHash, leitorHash }. Sem acesso definido, o app abre direto
+   (primeiro uso / aparelho novo). Com acesso, abrir pede a senha:
+   a de edição libera tudo; a de visualização entra em somente leitura.
+   Os hashes sobem pra nuvem junto do estado, então valem em qualquer
+   aparelho que baixar os dados. A senha digitada nunca é guardada;
+   só o modo ('editor'/'leitor') fica no sessionStorage da sessão. */
+var CHAVE_SESSAO = 'financas-modo-acesso';
+var modoAcesso = null; /* 'editor' | 'leitor' | null (bloqueado) */
+
+function acessoDefinido() {
+  return !!(estado.acesso && (estado.acesso.editorHash || estado.acesso.leitorHash));
+}
+function podeEditar() {
+  return !acessoDefinido() || modoAcesso === 'editor';
+}
+function estaBloqueado() {
+  return acessoDefinido() && !modoAcesso;
+}
+function modoDaSessao() {
+  try {
+    var m = sessionStorage.getItem(CHAVE_SESSAO);
+    return (m === 'editor' || m === 'leitor') ? m : null;
+  } catch (e) { return null; }
+}
+function guardarModoSessao(modo) {
+  try {
+    if (modo) sessionStorage.setItem(CHAVE_SESSAO, modo);
+    else sessionStorage.removeItem(CHAVE_SESSAO);
+  } catch (e) { /* sessão indisponível: pede senha de novo */ }
+}
+
+/* SHA-256 em hex. Usa crypto.subtle quando disponível (HTTPS) e cai
+   pra implementação pura em JS fora de contexto seguro. */
+function sha256Hex(texto) {
+  var bytes = new TextEncoder().encode(texto);
+  if (window.crypto && crypto.subtle && crypto.subtle.digest) {
+    return crypto.subtle.digest('SHA-256', bytes).then(function (buf) {
+      return Array.prototype.map.call(new Uint8Array(buf), function (b) {
+        return ('0' + b.toString(16)).slice(-2);
+      }).join('');
+    });
+  }
+  return Promise.resolve(sha256HexSync(texto));
+}
+function sha256HexSync(texto) {
+  var K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+  var H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+  var utf8 = unescape(encodeURIComponent(texto));
+  var bytes = [];
+  for (var i = 0; i < utf8.length; i++) bytes.push(utf8.charCodeAt(i) & 0xff);
+  var bitLen = bytes.length * 8;
+  bytes.push(0x80);
+  while (bytes.length % 64 !== 56) bytes.push(0);
+  for (var j = 7; j >= 0; j--) bytes.push(Math.floor(bitLen / Math.pow(2, j * 8)) & 0xff);
+  function rotr(x, n) { return (x >>> n) | (x << (32 - n)); }
+  for (var bloco = 0; bloco < bytes.length; bloco += 64) {
+    var w = new Array(64);
+    for (var t = 0; t < 16; t++) {
+      w[t] = (bytes[bloco + t * 4] << 24) | (bytes[bloco + t * 4 + 1] << 16) |
+             (bytes[bloco + t * 4 + 2] << 8) | bytes[bloco + t * 4 + 3];
+    }
+    for (var t2 = 16; t2 < 64; t2++) {
+      var s0 = rotr(w[t2 - 15], 7) ^ rotr(w[t2 - 15], 18) ^ (w[t2 - 15] >>> 3);
+      var s1 = rotr(w[t2 - 2], 17) ^ rotr(w[t2 - 2], 19) ^ (w[t2 - 2] >>> 10);
+      w[t2] = (w[t2 - 16] + s0 + w[t2 - 7] + s1) | 0;
+    }
+    var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (var t3 = 0; t3 < 64; t3++) {
+      var S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      var ch = (e & f) ^ (~e & g);
+      var temp1 = (h + S1 + ch + K[t3] + w[t3]) | 0;
+      var S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      var maj = (a & b) ^ (a & c) ^ (b & c);
+      var temp2 = (S0 + maj) | 0;
+      h = g; g = f; f = e; e = (d + temp1) | 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) | 0;
+    }
+    H = [(H[0] + a) | 0, (H[1] + b) | 0, (H[2] + c) | 0, (H[3] + d) | 0,
+         (H[4] + e) | 0, (H[5] + f) | 0, (H[6] + g) | 0, (H[7] + h) | 0];
+  }
+  return H.map(function (x) {
+    return ('0000000' + (x >>> 0).toString(16)).slice(-8);
+  }).join('');
+}
+
+/* Aplica o modo na tela: selo, bloqueio e controles desabilitados.
+   No modo leitura, tudo que edita fica desabilitado/oculto; sobram
+   navegação, sincronizar e sair. */
+function aplicarPermissoes() {
+  var leitor = acessoDefinido() && modoAcesso === 'leitor';
+  document.body.classList.toggle('somente-leitura', leitor);
+  document.body.classList.toggle('bloqueado', estaBloqueado());
+  document.getElementById('selo-leitura').style.display = leitor ? '' : 'none';
+  document.getElementById('tela-login').style.display = estaBloqueado() ? '' : 'none';
+  document.getElementById('btn-sair-config').style.display = acessoDefinido() ? '' : 'none';
+  document.getElementById('acesso-status').textContent = acessoDefinido()
+    ? 'Login ativo neste aparelho' + (leitor ? ' — você entrou em somente leitura.' :
+        modoAcesso === 'editor' ? ' — você entrou com acesso de edição.' : '.') +
+      ' Pra trocar as senhas, preencha os campos abaixo de novo (as duas).'
+    : 'Nenhuma senha de acesso definida: o app abre direto, sem login.';
+  var permitidos = { 'btn-sync': 1, 'btn-sync2': 1, 'btn-sair-config': 1,
+    'btn-sair-leitura': 1, 'btn-login': 1, 'login-senha': 1 };
+  document.querySelectorAll('input, select, button').forEach(function (el) {
+    var permitido = permitidos[el.id] || el.closest('#abas') || el.closest('#tela-login');
+    if (leitor && !permitido) {
+      el.disabled = true;
+      el.dataset.bloqueadoLeitura = '1';
+    } else if (el.dataset.bloqueadoLeitura) {
+      el.disabled = false;
+      delete el.dataset.bloqueadoLeitura;
+    }
+  });
+}
+
+function mostrarLogin() {
+  modoAcesso = null;
+  document.getElementById('login-senha').value = '';
+  document.getElementById('login-erro').textContent = '';
+  aplicarPermissoes();
+  setTimeout(function () { document.getElementById('login-senha').focus(); }, 50);
+}
+function sair() {
+  guardarModoSessao(null);
+  if (typeof timerEnvioNuvem !== 'undefined') clearTimeout(timerEnvioNuvem);
+  if (acessoDefinido()) mostrarLogin();
+  else { modoAcesso = 'editor'; aplicarPermissoes(); }
+}
+function tentarLogin() {
+  var senha = document.getElementById('login-senha').value;
+  var erro = document.getElementById('login-erro');
+  if (!senha) { erro.textContent = 'Digite a senha.'; return; }
+  sha256Hex(senha).then(function (hash) {
+    var modo = null;
+    if (estado.acesso && hash === estado.acesso.editorHash) modo = 'editor';
+    else if (estado.acesso && hash === estado.acesso.leitorHash) modo = 'leitor';
+    if (!modo) {
+      erro.textContent = 'Senha incorreta. Tente de novo.';
+      document.getElementById('login-senha').value = '';
+      return;
+    }
+    modoAcesso = modo;
+    guardarModoSessao(modo);
+    document.getElementById('login-senha').value = '';
+    erro.textContent = '';
+    renderTudo();
+    /* Entrou: sincroniza (leitor só baixa; editor reconcilia normal). */
+    if (configPreenchida()) reconciliarNuvem().then(sincronizar);
+  });
+}
+/* Estado novo chegou (nuvem/backup): se trouxe senhas de acesso e esta
+   sessão ainda não fez login, bloqueia na tela de login. É o fluxo do
+   aparelho novo da Fernanda: configura, baixa, e aí entra com a senha
+   de visualização. */
+function verificarAcessoAposEstado() {
+  if (!acessoDefinido()) {
+    modoAcesso = 'editor';
+    aplicarPermissoes();
+  } else if (!modoDaSessao()) {
+    mostrarLogin();
+  } else {
+    modoAcesso = modoDaSessao();
+    aplicarPermissoes();
+  }
+}
+function inicializarAcesso() {
+  if (!acessoDefinido()) modoAcesso = 'editor'; /* primeiro uso: abre normal */
+  else modoAcesso = modoDaSessao(); /* null = pede login */
+}
+
+document.getElementById('btn-login').addEventListener('click', tentarLogin);
+document.getElementById('login-senha').addEventListener('keydown', function (ev) {
+  if (ev.key === 'Enter') tentarLogin();
+});
+document.getElementById('btn-sair-config').addEventListener('click', sair);
+document.getElementById('btn-sair-leitura').addEventListener('click', sair);
+document.getElementById('btn-definir-acesso').addEventListener('click', function () {
+  if (!podeEditar()) return;
+  var editor = document.getElementById('acesso-editor').value;
+  var editor2 = document.getElementById('acesso-editor2').value;
+  var leitor = document.getElementById('acesso-leitor').value;
+  var leitor2 = document.getElementById('acesso-leitor2').value;
+  var msg = document.getElementById('acesso-msg');
+  if (editor.length < 4 || leitor.length < 4) {
+    msg.textContent = 'Use senhas com pelo menos 4 caracteres (melhor: senhas fortes, elas protegem os dados).';
+    return;
+  }
+  if (editor !== editor2) { msg.textContent = 'A confirmação da senha de edição não bate.'; return; }
+  if (leitor !== leitor2) { msg.textContent = 'A confirmação da senha de visualização não bate.'; return; }
+  if (editor === leitor) { msg.textContent = 'As duas senhas precisam ser diferentes uma da outra.'; return; }
+  Promise.all([sha256Hex(editor), sha256Hex(leitor)]).then(function (hashes) {
+    estado.acesso = { editorHash: hashes[0], leitorHash: hashes[1] };
+    modoAcesso = 'editor';
+    guardarModoSessao('editor');
+    ['acesso-editor', 'acesso-editor2', 'acesso-leitor', 'acesso-leitor2'].forEach(function (id) {
+      document.getElementById(id).value = '';
+    });
+    salvar(); /* sobe pra nuvem: o aparelho da Fernanda recebe os hashes */
+    renderTudo();
+    msg.textContent = 'Senhas de acesso definidas. Na próxima abertura o app pede login; ' +
+      'a Fernanda entra com a senha de visualização, em somente leitura.';
+  });
+});
 
 /* ---------- Salário e ciclo ----------
    Recebe dia 22; se 22 for sábado, dia 21; se domingo, dia 23. */
@@ -283,9 +501,9 @@ function renderFixas() {
     tick.className = 'tick' + (pago ? ' marcado' : '');
     tick.textContent = pago ? '✓' : '';
     tick.setAttribute('aria-label', pago ? 'Desmarcar ' + f.nome : 'Marcar ' + f.nome + ' como pago');
-    tick.disabled = !devido;
+    tick.disabled = !devido || !podeEditar();
     tick.addEventListener('click', function () {
-      if (!devido) return;
+      if (!devido || !podeEditar()) return;
       if (pagos[f.id]) delete pagos[f.id]; else pagos[f.id] = true;
       salvar(); renderFixas();
     });
@@ -329,6 +547,7 @@ function renderFixas() {
     remover.textContent = '×';
     remover.setAttribute('aria-label', 'Remover ' + f.nome);
     remover.addEventListener('click', function () {
+      if (!podeEditar()) return;
       if (!confirm('Remover "' + f.nome + '" das contas fixas?')) return;
       estado.fixas = estado.fixas.filter(function (x) { return x.id !== f.id; });
       delete pagos[f.id];
@@ -355,6 +574,7 @@ function renderFixas() {
   document.getElementById('fixas-barra').style.width = pct + '%';
   document.getElementById('fixas-progresso-txt').textContent =
     qtdPagas + ' de ' + qtdDevidas + ' contas pagas neste ciclo (' + pct + '% do valor)';
+  aplicarPermissoes();
 }
 
 function campoNumero(rotulo, valor, aoMudar, min, max) {
@@ -367,7 +587,9 @@ function campoNumero(rotulo, valor, aoMudar, min, max) {
   if (min !== undefined) { input.min = min; input.max = max; input.step = '1'; input.inputMode = 'numeric'; }
   input.value = valor === '' || valor === null || valor === undefined ? '' : valor;
   input.placeholder = '0';
+  input.disabled = !podeEditar();
   input.addEventListener('change', function () {
+    if (!podeEditar()) return;
     var v = parseFloat(String(input.value).replace(',', '.'));
     aoMudar(isNaN(v) ? 0 : v);
   });
@@ -411,8 +633,10 @@ function renderCartoes() {
     var tickC = document.createElement('button');
     tickC.className = 'tick' + (pagoCartao ? ' marcado' : '');
     tickC.textContent = pagoCartao ? '✓' : '';
+    tickC.disabled = !podeEditar();
     tickC.setAttribute('aria-label', pagoCartao ? 'Desmarcar fatura ' + cartao.nome : 'Marcar fatura ' + cartao.nome + ' como paga');
     tickC.addEventListener('click', function () {
+      if (!podeEditar()) return;
       if (pagosCartao[cartao.id]) delete pagosCartao[cartao.id]; else pagosCartao[cartao.id] = true;
       salvar(); renderCartoes(); renderFixas();
     });
@@ -500,6 +724,7 @@ function renderCartoes() {
     remover.className = 'remover'; remover.textContent = '×';
     remover.setAttribute('aria-label', 'Remover ' + p.nome);
     remover.addEventListener('click', function () {
+      if (!podeEditar()) return;
       if (!confirm('Remover o parcelado "' + p.nome + '"?')) return;
       estado.parcelados = estado.parcelados.filter(function (x) { return x.id !== p.id; });
       salvar(); renderCartoes();
@@ -523,6 +748,7 @@ function renderCartoes() {
     select.appendChild(opt);
   });
   if (atual) select.value = atual;
+  aplicarPermissoes();
 }
 
 /* ---------- Apple Pay / sincronização ---------- */
@@ -574,6 +800,7 @@ function postScript(payload) {
 }
 
 function agendarEnvioNuvem() {
+  if (!podeEditar()) return; /* leitor nunca envia estado */
   if (!configPreenchida()) return;
   clearTimeout(timerEnvioNuvem);
   timerEnvioNuvem = setTimeout(function () { enviarEstado(); }, 2000);
@@ -581,6 +808,7 @@ function agendarEnvioNuvem() {
 
 /* Envia o estado atual (sem config). Retorna Promise<boolean>. */
 function enviarEstado() {
+  if (!podeEditar()) { statusNuvem('Somente leitura: nada é enviado deste aparelho.'); return Promise.resolve(false); }
   if (!configPreenchida()) { statusNuvem('Preencha a URL e a senha acima pra usar a nuvem.'); return Promise.resolve(false); }
   if (estado.atualizadoEm && estado.atualizadoEm === ultimoEnviadoEm) {
     statusNuvem('Dados já estão salvos na nuvem.');
@@ -617,9 +845,12 @@ function aplicarEstadoNuvem(novo, atualizadoEm) {
   if (!estado.cartoesPagosPorCiclo) estado.cartoesPagosPorCiclo = {};
   if (!estado.valoresVariaveisPorCiclo) estado.valoresVariaveisPorCiclo = {};
   if (!estado.compras) estado.compras = [];
+  if (!estado.acesso || typeof estado.acesso !== 'object' ||
+      (!estado.acesso.editorHash && !estado.acesso.leitorHash)) estado.acesso = null;
   ultimoEnviadoEm = estado.atualizadoEm;
   persistir(); /* sem salvar(): não carimba nem reenvia */
   renderTudo();
+  verificarAcessoAposEstado();
 }
 
 /* Baixa da nuvem e substitui o aparelho. Retorna Promise<boolean>. */
@@ -640,10 +871,21 @@ function baixarEstado() {
 
 /* Ao abrir (e ao voltar online): quem tiver o atualizadoEm maior vence. */
 function reconciliarNuvem() {
+  if (estaBloqueado()) return Promise.resolve();
   if (!configPreenchida()) return Promise.resolve();
   return postScript({ segredo: estado.config.senha, acao: 'lerEstado' }).then(function (dados) {
     if (!dados || !dados.ok) throw new Error('resposta inesperada');
     var nuvemEm = dados.atualizadoEm || 0;
+    if (!podeEditar()) {
+      /* Leitor: só baixa, nunca envia — mesmo se o aparelho estiver "mais novo". */
+      if (dados.estado && nuvemEm > (estado.atualizadoEm || 0)) {
+        aplicarEstadoNuvem(dados.estado, nuvemEm);
+        statusNuvem('Dados atualizados a partir da nuvem às ' + horaAgora() + ' (somente leitura).');
+      } else {
+        statusNuvem('Somente leitura: dados conferidos com a nuvem.');
+      }
+      return;
+    }
     if (dados.estado && nuvemEm > (estado.atualizadoEm || 0)) {
       aplicarEstadoNuvem(dados.estado, nuvemEm);
       statusNuvem('Dados atualizados a partir da nuvem às ' + horaAgora() + '.');
@@ -664,6 +906,7 @@ function reconciliarNuvem() {
 }
 
 function sincronizar() {
+  if (estaBloqueado()) return;
   var status = document.getElementById('sync-status');
   var url = estado.config.url.trim();
   if (!url) { status.textContent = 'Cole a URL do Apps Script e salve antes de sincronizar.'; return; }
@@ -714,6 +957,7 @@ function sincronizar() {
 
 /* ---------- Eventos ---------- */
 document.getElementById('btn-add-fixa').addEventListener('click', function () {
+  if (!podeEditar()) return;
   var nome = prompt('Nome da conta fixa:');
   if (!nome || !nome.trim()) return;
   estado.fixas.push({ id: uid(), nome: nome.trim(), valor: 0, vencimento: null });
@@ -721,6 +965,7 @@ document.getElementById('btn-add-fixa').addEventListener('click', function () {
 });
 
 document.getElementById('btn-add-parcelado').addEventListener('click', function () {
+  if (!podeEditar()) return;
   var nome = prompt('Nome do parcelado (ex.: TV, celular):');
   if (!nome || !nome.trim()) return;
   estado.parcelados.push({ id: uid(), nome: nome.trim(), valorMes: 0, parcelaAtual: 1, parcelaTotal: 12 });
@@ -728,6 +973,7 @@ document.getElementById('btn-add-parcelado').addEventListener('click', function 
 });
 
 document.getElementById('btn-add-compra').addEventListener('click', function () {
+  if (!podeEditar()) return;
   var loja = document.getElementById('compra-loja').value.trim();
   var valor = parseFloat(String(document.getElementById('compra-valor').value).replace(',', '.'));
   var cartaoId = document.getElementById('compra-cartao').value;
@@ -743,6 +989,7 @@ document.getElementById('btn-add-compra').addEventListener('click', function () 
 });
 
 document.getElementById('btn-salvar-cfg').addEventListener('click', function () {
+  if (!podeEditar()) return;
   estado.config.url = document.getElementById('cfg-url').value.trim();
   estado.config.senha = document.getElementById('cfg-senha').value;
   persistir(); /* config não carimba atualizadoEm: quem decide é a reconciliação */
@@ -758,6 +1005,7 @@ document.getElementById('btn-sync').addEventListener('click', function () {
 });
 
 document.getElementById('btn-enviar-nuvem').addEventListener('click', function () {
+  if (!podeEditar()) return;
   estado.config.url = document.getElementById('cfg-url').value.trim();
   estado.config.senha = document.getElementById('cfg-senha').value;
   persistir();
@@ -767,6 +1015,7 @@ document.getElementById('btn-enviar-nuvem').addEventListener('click', function (
 });
 
 document.getElementById('btn-baixar-nuvem').addEventListener('click', function () {
+  if (!podeEditar()) return;
   estado.config.url = document.getElementById('cfg-url').value.trim();
   estado.config.senha = document.getElementById('cfg-senha').value;
   persistir();
@@ -775,6 +1024,7 @@ document.getElementById('btn-baixar-nuvem').addEventListener('click', function (
 });
 
 document.getElementById('btn-exportar').addEventListener('click', function () {
+  if (!podeEditar()) return;
   var blob = new Blob([JSON.stringify(estado, null, 2)], { type: 'application/json' });
   var a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -784,6 +1034,7 @@ document.getElementById('btn-exportar').addEventListener('click', function () {
 });
 
 document.getElementById('importar-arquivo').addEventListener('change', function (ev) {
+  if (!podeEditar()) return;
   var arquivo = ev.target.files[0];
   if (!arquivo) return;
   var leitor = new FileReader();
@@ -793,6 +1044,8 @@ document.getElementById('importar-arquivo').addEventListener('change', function 
       if (!dados || dados.versao !== 1) throw new Error('formato');
       estado = dados;
       if (!estado.config) estado.config = { url: '', senha: '' };
+  if (!estado.acesso || typeof estado.acesso !== 'object' ||
+      (!estado.acesso.editorHash && !estado.acesso.leitorHash)) estado.acesso = null;
       if (typeof estado.atualizadoEm !== 'number') estado.atualizadoEm = 0;
       if (!estado.cartoesPagosPorCiclo) estado.cartoesPagosPorCiclo = {};
       if (!estado.valoresVariaveisPorCiclo) estado.valoresVariaveisPorCiclo = {};
@@ -800,7 +1053,9 @@ document.getElementById('importar-arquivo').addEventListener('change', function 
         if (c.setor === undefined) c.setor = null;
         if (c.descricao === undefined) c.descricao = '';
       });
-      salvar(); renderTudo();
+      if (!estado.acesso || typeof estado.acesso !== 'object' ||
+          (!estado.acesso.editorHash && !estado.acesso.leitorHash)) estado.acesso = null;
+      salvar(); renderTudo(); verificarAcessoAposEstado();
       alert('Backup importado.');
     } catch (e) {
       alert('Arquivo inválido.');
@@ -864,6 +1119,7 @@ function renderCompras() {
   });
   renderFila(doCiclo);
   renderGraficoSetores(doCiclo);
+  aplicarPermissoes();
 }
 
 function renderFila(doCiclo) {
@@ -896,6 +1152,7 @@ function renderFila(doCiclo) {
       chip.className = 'chip'; chip.textContent = setor;
       chip.style.borderColor = CORES_SETOR[setor];
       chip.addEventListener('click', function () {
+        if (!podeEditar()) return;
         classificarCompra(c, setor, input.value.trim());
       });
       chips.appendChild(chip);
@@ -963,6 +1220,16 @@ function renderGraficoSetores(doCiclo) {
   });
 }
 
+var ICONES_POUPANCA = {
+  pc: 'data:image/webp;base64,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',
+  emergencia: 'data:image/webp;base64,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'
+};
+function iconePoupanca(nome) {
+  var n = (nome || '').toLowerCase();
+  if (n.indexOf('pc') >= 0 || n.indexOf('gamer') >= 0 || n.indexOf('computador') >= 0) return ICONES_POUPANCA.pc;
+  if (n.indexOf('emerg') >= 0) return ICONES_POUPANCA.emergencia;
+  return null;
+}
 function renderPoupancas() {
   var wrap = document.getElementById('lista-poupancas');
   wrap.innerHTML = '';
@@ -976,9 +1243,13 @@ function renderPoupancas() {
     var meses = (falta > 0 && p.aporteMensal > 0) ? Math.ceil(falta / p.aporteMensal) : null;
     var card = document.createElement('div');
     card.className = 'card';
-    card.innerHTML = '<div class="resumo-linha"><strong class="nome"></strong><strong class="pct"></strong></div>' +
+    card.innerHTML = '<div class="poup-topo"><img class="poup-icone" alt=""><div class="poup-titulos">' +
+      '<div class="resumo-linha"><strong class="nome"></strong><strong class="pct"></strong></div></div></div>' +
       '<div class="barra"><div></div></div><div class="muted info"></div><div class="campos"></div>';
     card.querySelector('.nome').textContent = p.nome;
+    var icone = iconePoupanca(p.nome);
+    var img = card.querySelector('.poup-icone');
+    if (icone) img.src = icone; else img.remove();
     card.querySelector('.pct').textContent = meta > 0 ? pct + '%' : '';
     card.querySelector('.barra div').style.width = pct + '%';
     card.querySelector('.info').textContent =
@@ -990,9 +1261,10 @@ function renderPoupancas() {
     campos.appendChild(campoNumero('Guardado (kr)', p.guardado, function (v) { p.guardado = v; salvar(); renderPoupancas(); }));
     campos.appendChild(campoNumero('Aporte/mês (kr)', p.aporteMensal, function (v) { p.aporteMensal = v; salvar(); renderPoupancas(); }));
     var aportar = document.createElement('button');
-    aportar.className = 'btn primario';
+    aportar.className = 'btn primario so-editor';
     aportar.textContent = 'Aportar neste ciclo' + (p.aporteMensal ? ' (' + fmtValor(p.aporteMensal, 'SEK') + ')' : '');
     aportar.addEventListener('click', function () {
+      if (!podeEditar()) return;
       var v = p.aporteMensal > 0 ? p.aporteMensal : parseFloat(String(prompt('Valor do aporte (kr):') || '').replace(',', '.'));
       if (!v || isNaN(v)) return;
       p.guardado = (Number(p.guardado) || 0) + v;
@@ -1000,9 +1272,10 @@ function renderPoupancas() {
     });
     card.appendChild(aportar);
     var remover = document.createElement('button');
-    remover.className = 'btn secundario';
+    remover.className = 'btn secundario so-editor';
     remover.textContent = 'Remover meta';
     remover.addEventListener('click', function () {
+      if (!podeEditar()) return;
       if (!confirm('Remover a meta "' + p.nome + '"?')) return;
       estado.poupancas = estado.poupancas.filter(function (x) { return x.id !== p.id; });
       salvar(); renderPoupancas();
@@ -1012,6 +1285,7 @@ function renderPoupancas() {
   });
   document.getElementById('poup-total').textContent = fmtValor(totGuardado, 'SEK');
   document.getElementById('poup-aporte').textContent = fmtValor(totAporte, 'SEK');
+  aplicarPermissoes();
 }
 
 function renderTudo() {
@@ -1020,8 +1294,10 @@ function renderTudo() {
   renderCartoes();
   document.getElementById('cfg-url').value = estado.config.url || '';
   document.getElementById('cfg-senha').value = estado.config.senha || '';
+  aplicarPermissoes();
 }
 
+inicializarAcesso();
 renderTudo();
 
 if ('serviceWorker' in navigator) {
@@ -1036,7 +1312,7 @@ if ('serviceWorker' in navigator) {
 
 document.getElementById('btn-sync2').addEventListener('click', function () { sincronizar(); });
 /* Ao abrir: reconcilia o estado com a nuvem e depois sincroniza as compras. */
-if (configPreenchida()) {
+if (configPreenchida() && !estaBloqueado()) {
   setTimeout(function () { reconciliarNuvem().then(sincronizar); }, 800);
 }
 /* Voltou a internet: sobe o que ficou pendente (ou baixa, se a nuvem venceu). */
@@ -1044,6 +1320,7 @@ window.addEventListener('online', function () { reconciliarNuvem(); });
 
 
 document.getElementById('btn-add-poupanca').addEventListener('click', function () {
+  if (!podeEditar()) return;
   var nome = prompt('Nome da meta (ex.: Viagem, iPhone):');
   if (!nome || !nome.trim()) return;
   estado.poupancas.push({ id: uid(), nome: nome.trim(), meta: 0, guardado: 0, aporteMensal: 0 });

@@ -105,3 +105,32 @@ li.fora-do-ciclo .tick { opacity: .4; }
 .setor-barra{flex:1; background:var(--card2); border-radius:99px; height:9px; overflow:hidden}
 .setor-barra span{display:block; height:100%; border-radius:99px; transition:width .35s ease}
 .setor-linha strong{flex:0 0 auto; font-size:13px}
+
+/* Login e somente leitura */
+#tela-login{position:fixed; inset:0; z-index:50; background:var(--bg);
+  display:flex; align-items:center; justify-content:center; padding:24px}
+.login-caixa{width:100%; max-width:360px; background:var(--card);
+  border:1px solid var(--borda); border-radius:20px; padding:26px 22px}
+.login-caixa h1{margin:0 0 6px; font-size:30px; letter-spacing:-.5px}
+.login-erro{color:var(--vermelho); font-size:14px; min-height:20px; margin:8px 0 0}
+body.bloqueado header, body.bloqueado main, body.bloqueado #abas{visibility:hidden}
+#selo-leitura{display:flex; align-items:center; gap:10px; margin-top:8px}
+.selo{background:var(--card2); border:1px solid var(--borda); color:var(--amarelo);
+  border-radius:99px; padding:4px 12px; font-size:13px; font-weight:700}
+.sair-discreto{background:none; border:none; color:var(--muted); font-size:14px;
+  font-weight:600; cursor:pointer; font-family:inherit; padding:4px 2px}
+body.somente-leitura .so-editor{display:none !important}
+body.somente-leitura .remover{display:none !important}
+body.somente-leitura #card-fila{display:none !important}
+input:disabled,select:disabled,button:disabled{opacity:.55; cursor:default}
+.tick:disabled{opacity:1} /* tick continua mostrando o estado pago/não pago */
+
+/* Poupanças: ícone da meta */
+.poup-topo{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.poup-icone{width:64px;height:64px;border-radius:16px;object-fit:cover;flex:none}
+.poup-titulos{flex:1}
+/* Amigável: alvos de toque maiores e cantos mais suaves */
+.btn{min-height:48px;border-radius:14px}
+.card{border-radius:20px}
+input,select{min-height:44px;border-radius:12px}
+#abas button{min-height:52px}

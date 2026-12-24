@@ -14,8 +14,23 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<!-- TELA DE LOGIN (aparece quando há senhas de acesso definidas) -->
+<div id="tela-login" style="display:none">
+  <div class="login-caixa">
+    <h1>Finanças</h1>
+    <p class="muted">Digite sua senha pra entrar.</p>
+    <label>Senha<input id="login-senha" type="password" placeholder="Sua senha" autocomplete="current-password"></label>
+    <button id="btn-login" class="btn primario">Entrar</button>
+    <p id="login-erro" class="login-erro"></p>
+  </div>
+</div>
+
 <header id="topo">
   <h1>Finanças</h1>
+  <div id="selo-leitura" style="display:none">
+    <span class="selo">Somente leitura</span>
+    <button id="btn-sair-leitura" class="sair-discreto">Sair</button>
+  </div>
   <div id="ciclo-info"></div>
 </header>
 
@@ -35,7 +50,7 @@
       <div id="fixas-progresso-txt" class="muted"></div>
     </div>
     <ul id="lista-fixas" class="lista"></ul>
-    <button id="btn-add-fixa" class="btn secundario">+ Adicionar conta fixa</button>
+    <button id="btn-add-fixa" class="btn secundario so-editor">+ Adicionar conta fixa</button>
   </section>
 
   <!-- ABA CARTÕES -->
@@ -53,10 +68,10 @@
       <h2>Parcelados Klarna</h2>
       <ul id="lista-parcelados" class="lista"></ul>
       <div class="resumo-linha"><span>Total mensal dos parcelados</span><strong id="parcelados-total">0 kr</strong></div>
-      <button id="btn-add-parcelado" class="btn secundario">+ Adicionar parcelado</button>
+      <button id="btn-add-parcelado" class="btn secundario so-editor">+ Adicionar parcelado</button>
     </div>
 
-    <div class="card">
+    <div class="card so-editor">
       <h2>Adicionar compra manual</h2>
       <label>Loja<input id="compra-loja" type="text" placeholder="Ex.: ICA" autocomplete="off"></label>
       <label>Valor<input id="compra-valor" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0,00"></label>
@@ -97,7 +112,7 @@
       <div class="resumo-linha"><span>Aporte mensal planejado</span><strong id="poup-aporte">0 kr</strong></div>
     </div>
     <div id="lista-poupancas"></div>
-    <button id="btn-add-poupanca" class="btn secundario">+ Nova meta</button>
+    <button id="btn-add-poupanca" class="btn secundario so-editor">+ Nova meta</button>
   </section>
 
   <!-- ABA CONFIG -->
@@ -105,6 +120,7 @@
     <div class="card">
       <h2>Apple Pay (Apps Script)</h2>
       <p class="muted">Cole aqui a URL da sua implantação do Apps Script e a senha que você definiu nele. Ficam salvas só neste aparelho.</p>
+      <p class="muted">Aparelho novo da Fernanda: abra o app (abre sem login, pois ainda não há dados), cole aqui a URL + a senha de <strong>leitura</strong> do script e toque em Salvar — os dados baixam da nuvem e, a partir daí, o login passa a valer nas próximas aberturas (senha de visualização definida pelo Sidney no card “Acesso / login”).</p>
       <label>URL do Apps Script<input id="cfg-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" autocapitalize="off"></label>
       <label>Senha<input id="cfg-senha" type="password" placeholder="Sua senha do script" autocomplete="off"></label>
       <button id="btn-salvar-cfg" class="btn secundario">Salvar</button>
@@ -118,7 +134,20 @@
       <button id="btn-baixar-nuvem" class="btn secundario">Baixar dados da nuvem</button>
       <p id="nuvem-status" class="muted"></p>
     </div>
-    <div class="card">
+    <div class="card" id="card-acesso">
+      <h2>Acesso / login</h2>
+      <p class="muted" id="acesso-status">Nenhuma senha de acesso definida: o app abre direto, sem login.</p>
+      <p class="muted">Defina duas senhas do <strong>app</strong> (diferentes das senhas do script): a de <strong>edição</strong> (Sidney, acesso total) e a de <strong>visualização</strong> (Fernanda, só vê — não edita nada). Só os hashes (SHA-256) são guardados e sobem pra nuvem, pra valerem no aparelho dela também.</p>
+      <p class="muted">⚠️ Guarde as duas senhas: sem elas ninguém entra. Se esquecer, a recuperação é apagar os hashes na aba “Estado” da planilha (campo <em>acesso</em> do JSON) — aí o app volta a abrir sem login e dá pra definir de novo.</p>
+      <label>Senha de edição (Sidney)<input id="acesso-editor" type="password" autocomplete="new-password"></label>
+      <label>Confirmar senha de edição<input id="acesso-editor2" type="password" autocomplete="new-password"></label>
+      <label>Senha de visualização (Fernanda)<input id="acesso-leitor" type="password" autocomplete="new-password"></label>
+      <label>Confirmar senha de visualização<input id="acesso-leitor2" type="password" autocomplete="new-password"></label>
+      <button id="btn-definir-acesso" class="btn primario">Definir senhas de acesso</button>
+      <button id="btn-sair-config" class="btn secundario" style="display:none">Sair (voltar pra tela de login)</button>
+      <p id="acesso-msg" class="muted"></p>
+    </div>
+    <div class="card so-editor">
       <h2>Dados</h2>
       <p class="muted">Cópia local no aparelho + banco de dados na sua planilha (acima). Nada vai para o GitHub. O backup em JSON continua útil como cópia extra.</p>
       <button id="btn-exportar" class="btn secundario">Exportar backup (JSON)</button>
