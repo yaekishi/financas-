@@ -163,3 +163,5 @@ input,select{min-height:44px;border-radius:12px}
 .icone-sync{width:44px;height:44px;border-radius:14px;opacity:.92}
 .btn-sync-icone.sincronizando .icone-sync{animation:girar 1s linear infinite}
 @keyframes girar{to{transform:rotate(360deg)}}
+
+.icone-item{width:44px;height:44px;border-radius:12px;object-fit:cover;flex:none}
