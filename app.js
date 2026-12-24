@@ -123,9 +123,11 @@ function fmtValor(v, moeda) {
 /* ---------- Topo ---------- */
 function renderTopo() {
   var c = cicloAtual();
+  var meses = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
   document.getElementById('ciclo-info').innerHTML =
-    'Ciclo: <strong>' + fmtData(c.inicio) + ' → ' + fmtData(c.proximo) + '</strong><br>' +
-    'Próximo salário: <strong>' + fmtData(c.proximo) + '</strong> · faltam <strong>' +
+    '<strong style="font-size:1.15rem">Ciclo de ' + meses[c.inicio.getMonth()] + '</strong>' +
+    ' <span class="muted">(salário de ' + meses[c.inicio.getMonth()] + ')</span><br>' +
+    fmtData(c.inicio) + ' → ' + fmtData(c.proximo) + ' · próximo salário em <strong>' +
     c.diasRestantes + (c.diasRestantes === 1 ? ' dia' : ' dias') + '</strong>';
   return c;
 }
