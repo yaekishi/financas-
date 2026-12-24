@@ -1,0 +1,465 @@
+'use strict';
+/* Finanças — PWA pessoal. Todos os dados ficam no localStorage deste aparelho.
+   Nenhum valor real, URL ou senha vive neste código (repositório público). */
+
+var STORAGE_KEY = 'financas-novo-v1';
+
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+function estadoInicial() {
+  var fixasNomes = ['Aluguel', 'Eletricidade', 'Leasing (carro)', 'Plano celular',
+    'Internet', 'Seguro do imóvel', 'Seguro Ravena', 'Academia', 'ChatGPT', 'Mercado'];
+  return {
+    versao: 1,
+    fixas: fixasNomes.map(function (nome) {
+      return { id: uid(), nome: nome, valor: 0, vencimento: null };
+    }),
+    pagosPorCiclo: {}, /* { '2026-12-22': { fixaId: true } } */
+    cartoes: [
+      { id: 'amex', nome: 'SAS Amex Premium', moeda: 'SEK', fatura: 0, vencimento: null },
+      { id: 'klarna', nome: 'Klarna Crédito', moeda: 'SEK', fatura: 0, vencimento: null },
+      { id: 'nubank', nome: 'Nubank', moeda: 'BRL', fatura: 0, vencimento: null },
+      { id: 'swedbank', nome: 'Swedbank débito', moeda: 'SEK', fatura: 0, vencimento: null }
+    ],
+    parcelados: [
+      { id: uid(), nome: 'Notebook', valorMes: 0, parcelaAtual: 0, parcelaTotal: 12 }
+    ],
+    compras: [], /* {id, data, loja, valor, moeda, cartaoId, origem} */
+    config: { url: '', senha: '' }
+  };
+}
+
+var estado;
+try {
+  var salvo = localStorage.getItem(STORAGE_KEY);
+  estado = salvo ? JSON.parse(salvo) : estadoInicial();
+  if (!estado || estado.versao !== 1) estado = estadoInicial();
+} catch (e) {
+  estado = estadoInicial();
+}
+
+function salvar() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(estado)); } catch (e) { /* sem espaço */ }
+}
+
+/* ---------- Salário e ciclo ----------
+   Recebe dia 22; se 22 for sábado, dia 21; se domingo, dia 23. */
+function payday(ano, mes) { /* mes: 0-11 */
+  var d = new Date(ano, mes, 22);
+  var diaSemana = d.getDay(); /* 0 domingo, 6 sábado */
+  if (diaSemana === 6) d.setDate(21);
+  else if (diaSemana === 0) d.setDate(23);
+  return d;
+}
+
+function cicloAtual(hoje) {
+  hoje = hoje || new Date();
+  var inicioDia = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  var salarioMes = payday(hoje.getFullYear(), hoje.getMonth());
+  var inicio, proximo;
+  if (inicioDia >= salarioMes) {
+    inicio = salarioMes;
+    proximo = payday(hoje.getFullYear(), hoje.getMonth() + 1);
+  } else {
+    inicio = payday(hoje.getFullYear(), hoje.getMonth() - 1);
+    proximo = salarioMes;
+  }
+  var diasRestantes = Math.round((proximo - inicioDia) / 86400000);
+  return { inicio: inicio, proximo: proximo, diasRestantes: diasRestantes, chave: chaveData(inicio) };
+}
+
+function chaveData(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+var MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+function fmtData(d) { return d.getDate() + ' ' + MESES[d.getMonth()]; }
+
+function fmtValor(v, moeda) {
+  var n = Number(v) || 0;
+  var txt = n.toLocaleString('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return moeda === 'BRL' ? 'R$ ' + txt : txt + ' kr';
+}
+
+/* ---------- Topo ---------- */
+function renderTopo() {
+  var c = cicloAtual();
+  document.getElementById('ciclo-info').innerHTML =
+    'Ciclo: <strong>' + fmtData(c.inicio) + ' → ' + fmtData(c.proximo) + '</strong><br>' +
+    'Próximo salário: <strong>' + fmtData(c.proximo) + '</strong> · faltam <strong>' +
+    c.diasRestantes + (c.diasRestantes === 1 ? ' dia' : ' dias') + '</strong>';
+  return c;
+}
+
+/* ---------- Aba Fixas ---------- */
+function pagosDoCiclo(chave) {
+  if (!estado.pagosPorCiclo[chave]) estado.pagosPorCiclo[chave] = {};
+  return estado.pagosPorCiclo[chave];
+}
+
+function renderFixas() {
+  var ciclo = cicloAtual();
+  var pagos = pagosDoCiclo(ciclo.chave);
+  var lista = document.getElementById('lista-fixas');
+  lista.innerHTML = '';
+
+  var ordenadas = estado.fixas.slice().sort(function (a, b) {
+    var pa = pagos[a.id] ? 1 : 0, pb = pagos[b.id] ? 1 : 0;
+    if (pa !== pb) return pa - pb; /* não pagas primeiro */
+    var va = a.vencimento || 99, vb = b.vencimento || 99;
+    return va - vb;
+  });
+
+  var total = 0, totalPago = 0, qtdPagas = 0;
+  estado.fixas.forEach(function (f) {
+    total += Number(f.valor) || 0;
+    if (pagos[f.id]) { totalPago += Number(f.valor) || 0; qtdPagas++; }
+  });
+
+  ordenadas.forEach(function (f) {
+    var pago = !!pagos[f.id];
+    var li = document.createElement('li');
+    if (pago) li.className = 'pago';
+
+    var tick = document.createElement('button');
+    tick.className = 'tick' + (pago ? ' marcado' : '');
+    tick.textContent = pago ? '✓' : '';
+    tick.setAttribute('aria-label', pago ? 'Desmarcar ' + f.nome : 'Marcar ' + f.nome + ' como pago');
+    tick.addEventListener('click', function () {
+      if (pagos[f.id]) delete pagos[f.id]; else pagos[f.id] = true;
+      salvar(); renderFixas();
+    });
+
+    var corpo = document.createElement('div');
+    corpo.className = 'item-corpo';
+    var nome = document.createElement('div');
+    nome.className = 'nome';
+    nome.textContent = f.nome;
+    var sub = document.createElement('div');
+    sub.className = 'sub';
+    sub.textContent = (f.vencimento ? 'Vence dia ' + f.vencimento + ' · ' : '') + fmtValor(f.valor, 'SEK');
+    corpo.appendChild(nome); corpo.appendChild(sub);
+
+    var campos = document.createElement('div');
+    campos.className = 'campos';
+    campos.appendChild(campoNumero('Valor (kr)', f.valor, function (v) { f.valor = v; salvar(); renderFixas(); }));
+    campos.appendChild(campoNumero('Vencimento (dia)', f.vencimento || '', function (v) {
+      f.vencimento = (v >= 1 && v <= 31) ? Math.round(v) : null; salvar(); renderFixas();
+    }, 1, 31));
+    corpo.appendChild(campos);
+
+    var remover = document.createElement('button');
+    remover.className = 'remover';
+    remover.textContent = '×';
+    remover.setAttribute('aria-label', 'Remover ' + f.nome);
+    remover.addEventListener('click', function () {
+      if (!confirm('Remover "' + f.nome + '" das contas fixas?')) return;
+      estado.fixas = estado.fixas.filter(function (x) { return x.id !== f.id; });
+      delete pagos[f.id];
+      salvar(); renderFixas();
+    });
+
+    li.appendChild(tick); li.appendChild(corpo); li.appendChild(remover);
+    lista.appendChild(li);
+  });
+
+  document.getElementById('fixas-total').textContent = fmtValor(total, 'SEK');
+  document.getElementById('fixas-pago').textContent = fmtValor(totalPago, 'SEK');
+  document.getElementById('fixas-falta').textContent = fmtValor(total - totalPago, 'SEK');
+  var pct = total > 0 ? Math.round(totalPago / total * 100) : 0;
+  document.getElementById('fixas-barra').style.width = pct + '%';
+  document.getElementById('fixas-progresso-txt').textContent =
+    qtdPagas + ' de ' + estado.fixas.length + ' contas pagas neste ciclo (' + pct + '% do valor)';
+}
+
+function campoNumero(rotulo, valor, aoMudar, min, max) {
+  var label = document.createElement('label');
+  label.textContent = rotulo;
+  var input = document.createElement('input');
+  input.type = 'number';
+  input.inputMode = 'decimal';
+  input.step = '0.01';
+  if (min !== undefined) { input.min = min; input.max = max; input.step = '1'; input.inputMode = 'numeric'; }
+  input.value = valor === '' || valor === null || valor === undefined ? '' : valor;
+  input.placeholder = '0';
+  input.addEventListener('change', function () {
+    var v = parseFloat(String(input.value).replace(',', '.'));
+    aoMudar(isNaN(v) ? 0 : v);
+  });
+  label.appendChild(input);
+  return label;
+}
+
+/* ---------- Aba Cartões ---------- */
+function totalParcelados() {
+  return estado.parcelados.reduce(function (s, p) { return s + (Number(p.valorMes) || 0); }, 0);
+}
+
+function comprasDoCiclo(cartaoId, ciclo) {
+  return estado.compras.filter(function (c) {
+    if (c.cartaoId !== cartaoId) return false;
+    var d = new Date(c.data);
+    return !isNaN(d) && d >= ciclo.inicio && d < ciclo.proximo;
+  }).sort(function (a, b) { return new Date(b.data) - new Date(a.data); });
+}
+
+function renderCartoes() {
+  var ciclo = cicloAtual();
+  var wrap = document.getElementById('lista-cartoes');
+  wrap.innerHTML = '';
+
+  estado.cartoes.forEach(function (cartao) {
+    var card = document.createElement('div');
+    card.className = 'card';
+
+    var cab = document.createElement('div');
+    cab.className = 'cartao-cab';
+    var h = document.createElement('h2'); h.textContent = cartao.nome;
+    var moeda = document.createElement('span'); moeda.className = 'moeda'; moeda.textContent = cartao.moeda;
+    cab.appendChild(h); cab.appendChild(moeda);
+    card.appendChild(cab);
+
+    var campos = document.createElement('div');
+    campos.className = 'campos';
+    campos.appendChild(campoNumero('Fatura atual', cartao.fatura, function (v) {
+      cartao.fatura = v; salvar(); renderCartoes();
+    }));
+    campos.appendChild(campoNumero('Vencimento (dia)', cartao.vencimento || '', function (v) {
+      cartao.vencimento = (v >= 1 && v <= 31) ? Math.round(v) : null; salvar(); renderCartoes();
+    }, 1, 31));
+    card.appendChild(campos);
+
+    var compras = comprasDoCiclo(cartao.id, ciclo);
+    var totalCompras = compras.reduce(function (s, c) { return s + (Number(c.valor) || 0); }, 0);
+    var linha = document.createElement('div');
+    linha.className = 'resumo-linha';
+    linha.innerHTML = '<span>Compras neste ciclo</span><strong></strong>';
+    linha.querySelector('strong').textContent = fmtValor(totalCompras, cartao.moeda);
+    card.appendChild(linha);
+
+    if (cartao.id === 'klarna') {
+      var linhaP = document.createElement('div');
+      linhaP.className = 'resumo-linha';
+      linhaP.innerHTML = '<span>Parcelados (mês)</span><strong></strong>';
+      linhaP.querySelector('strong').textContent = fmtValor(totalParcelados(), 'SEK');
+      card.appendChild(linhaP);
+    }
+
+    if (compras.length === 0) {
+      var vazio = document.createElement('div');
+      vazio.className = 'vazio';
+      vazio.textContent = 'Nenhuma compra neste ciclo.';
+      card.appendChild(vazio);
+    } else {
+      var ul = document.createElement('ul');
+      ul.className = 'compras';
+      compras.forEach(function (c) {
+        var li = document.createElement('li');
+        var esq = document.createElement('span');
+        esq.className = 'loja';
+        esq.textContent = c.loja || 'Compra';
+        var data = document.createElement('span');
+        data.className = 'data';
+        data.textContent = ' ' + fmtData(new Date(c.data));
+        esq.appendChild(data);
+        var dir = document.createElement('strong');
+        dir.textContent = fmtValor(c.valor, c.moeda || cartao.moeda);
+        li.appendChild(esq); li.appendChild(dir);
+        ul.appendChild(li);
+      });
+      card.appendChild(ul);
+    }
+    wrap.appendChild(card);
+  });
+
+  /* Parcelados Klarna */
+  var lista = document.getElementById('lista-parcelados');
+  lista.innerHTML = '';
+  estado.parcelados.forEach(function (p) {
+    var li = document.createElement('li');
+    var corpo = document.createElement('div');
+    corpo.className = 'item-corpo';
+    var nome = document.createElement('div');
+    nome.className = 'nome'; nome.textContent = p.nome;
+    var sub = document.createElement('div');
+    sub.className = 'sub';
+    sub.textContent = 'Parcela ' + p.parcelaAtual + '/' + p.parcelaTotal + ' · ' + fmtValor(p.valorMes, 'SEK') + '/mês';
+    corpo.appendChild(nome); corpo.appendChild(sub);
+
+    var campos = document.createElement('div');
+    campos.className = 'campos';
+    campos.appendChild(campoNumero('Valor/mês (kr)', p.valorMes, function (v) { p.valorMes = v; salvar(); renderCartoes(); }));
+    campos.appendChild(campoNumero('Parcela atual', p.parcelaAtual, function (v) { p.parcelaAtual = Math.max(0, Math.round(v)); salvar(); renderCartoes(); }, 0, 99));
+    campos.appendChild(campoNumero('Total parcelas', p.parcelaTotal, function (v) { p.parcelaTotal = Math.max(1, Math.round(v)); salvar(); renderCartoes(); }, 1, 99));
+    corpo.appendChild(campos);
+
+    var remover = document.createElement('button');
+    remover.className = 'remover'; remover.textContent = '×';
+    remover.setAttribute('aria-label', 'Remover ' + p.nome);
+    remover.addEventListener('click', function () {
+      if (!confirm('Remover o parcelado "' + p.nome + '"?')) return;
+      estado.parcelados = estado.parcelados.filter(function (x) { return x.id !== p.id; });
+      salvar(); renderCartoes();
+    });
+    li.appendChild(corpo); li.appendChild(remover);
+    lista.appendChild(li);
+  });
+  document.getElementById('parcelados-total').textContent = fmtValor(totalParcelados(), 'SEK');
+
+  /* Select de cartão da compra manual */
+  var select = document.getElementById('compra-cartao');
+  var atual = select.value;
+  select.innerHTML = '';
+  estado.cartoes.forEach(function (c) {
+    var opt = document.createElement('option');
+    opt.value = c.id; opt.textContent = c.nome;
+    select.appendChild(opt);
+  });
+  if (atual) select.value = atual;
+}
+
+/* ---------- Apple Pay / sincronização ---------- */
+function mapearCartao(nomeBruto) {
+  var n = String(nomeBruto || '').toLowerCase();
+  if (n.indexOf('amex') >= 0 || n.indexOf('american') >= 0 || n.indexOf('sas') >= 0) return 'amex';
+  if (n.indexOf('klarna') >= 0) return 'klarna';
+  if (n.indexOf('nubank') >= 0) return 'nubank';
+  if (n.indexOf('swedbank') >= 0 || n.indexOf('bankkort') >= 0) return 'swedbank';
+  return null;
+}
+
+function sincronizar() {
+  var status = document.getElementById('sync-status');
+  var url = estado.config.url.trim();
+  if (!url) { status.textContent = 'Cole a URL do Apps Script e salve antes de sincronizar.'; return; }
+  status.textContent = 'Sincronizando…';
+  fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ segredo: estado.config.senha, acao: 'compras' })
+  }).then(function (r) { return r.json(); }).then(function (dados) {
+    if (!dados || !Array.isArray(dados.compras)) {
+      status.textContent = 'Resposta inesperada do script. Confira a URL e a senha.';
+      return;
+    }
+    var existentes = {};
+    estado.compras.forEach(function (c) { existentes[c.id] = true; });
+    var novas = 0;
+    dados.compras.forEach(function (c) {
+      if (!c.id || existentes[c.id]) return;
+      var cartaoId = mapearCartao(c.cartao);
+      if (!cartaoId) return; /* cartão desconhecido: ignora (ex.: Klarna débito) */
+      estado.compras.push({
+        id: String(c.id), data: c.data, loja: c.loja || 'Compra',
+        valor: Number(c.valor) || 0, moeda: c.moeda || 'SEK',
+        cartaoId: cartaoId, origem: 'applepay'
+      });
+      existentes[c.id] = true;
+      novas++;
+    });
+    salvar(); renderCartoes();
+    status.textContent = novas === 0
+      ? 'Tudo já estava sincronizado (' + dados.compras.length + ' compras no script).'
+      : novas + (novas === 1 ? ' compra nova importada.' : ' compras novas importadas.');
+  }).catch(function () {
+    status.textContent = 'Não consegui falar com o script. Confira a URL, a implantação (acesso: qualquer pessoa) e a internet.';
+  });
+}
+
+/* ---------- Eventos ---------- */
+document.getElementById('btn-add-fixa').addEventListener('click', function () {
+  var nome = prompt('Nome da conta fixa:');
+  if (!nome || !nome.trim()) return;
+  estado.fixas.push({ id: uid(), nome: nome.trim(), valor: 0, vencimento: null });
+  salvar(); renderFixas();
+});
+
+document.getElementById('btn-add-parcelado').addEventListener('click', function () {
+  var nome = prompt('Nome do parcelado (ex.: TV, celular):');
+  if (!nome || !nome.trim()) return;
+  estado.parcelados.push({ id: uid(), nome: nome.trim(), valorMes: 0, parcelaAtual: 1, parcelaTotal: 12 });
+  salvar(); renderCartoes();
+});
+
+document.getElementById('btn-add-compra').addEventListener('click', function () {
+  var loja = document.getElementById('compra-loja').value.trim();
+  var valor = parseFloat(String(document.getElementById('compra-valor').value).replace(',', '.'));
+  var cartaoId = document.getElementById('compra-cartao').value;
+  if (!loja || isNaN(valor) || valor <= 0) { alert('Preencha loja e um valor maior que zero.'); return; }
+  var cartao = estado.cartoes.filter(function (c) { return c.id === cartaoId; })[0];
+  estado.compras.push({
+    id: 'manual-' + uid(), data: new Date().toISOString(), loja: loja,
+    valor: valor, moeda: cartao ? cartao.moeda : 'SEK', cartaoId: cartaoId, origem: 'manual'
+  });
+  document.getElementById('compra-loja').value = '';
+  document.getElementById('compra-valor').value = '';
+  salvar(); renderCartoes();
+});
+
+document.getElementById('btn-salvar-cfg').addEventListener('click', function () {
+  estado.config.url = document.getElementById('cfg-url').value.trim();
+  estado.config.senha = document.getElementById('cfg-senha').value;
+  salvar();
+  document.getElementById('sync-status').textContent = 'Salvo neste aparelho.';
+});
+
+document.getElementById('btn-sync').addEventListener('click', function () {
+  estado.config.url = document.getElementById('cfg-url').value.trim();
+  estado.config.senha = document.getElementById('cfg-senha').value;
+  salvar();
+  sincronizar();
+});
+
+document.getElementById('btn-exportar').addEventListener('click', function () {
+  var blob = new Blob([JSON.stringify(estado, null, 2)], { type: 'application/json' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'financas-backup.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+document.getElementById('importar-arquivo').addEventListener('change', function (ev) {
+  var arquivo = ev.target.files[0];
+  if (!arquivo) return;
+  var leitor = new FileReader();
+  leitor.onload = function () {
+    try {
+      var dados = JSON.parse(leitor.result);
+      if (!dados || dados.versao !== 1) throw new Error('formato');
+      estado = dados;
+      salvar(); renderTudo();
+      alert('Backup importado.');
+    } catch (e) {
+      alert('Arquivo inválido.');
+    }
+  };
+  leitor.readAsText(arquivo);
+});
+
+/* Navegação por abas */
+document.querySelectorAll('#abas button').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    document.querySelectorAll('#abas button').forEach(function (b) { b.classList.remove('ativa'); });
+    document.querySelectorAll('.aba').forEach(function (s) { s.classList.remove('ativa'); });
+    btn.classList.add('ativa');
+    document.getElementById('aba-' + btn.dataset.aba).classList.add('ativa');
+    window.scrollTo(0, 0);
+  });
+});
+
+function renderTudo() {
+  renderTopo();
+  renderFixas();
+  renderCartoes();
+  document.getElementById('cfg-url').value = estado.config.url || '';
+  document.getElementById('cfg-senha').value = estado.config.senha || '';
+}
+
+renderTudo();
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(function () { /* offline opcional */ });
+}
