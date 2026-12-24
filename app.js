@@ -2006,3 +2006,20 @@ document.querySelectorAll('[data-detalhes]').forEach(function (btn) {
     if (ev.key === 'Escape' && modal.classList.contains('aberto')) fechar();
   });
 })();
+
+
+/* Botão atualizar: busca versão nova e recarrega sem fechar o app. */
+document.getElementById('btn-atualizar-app').addEventListener('click', function () {
+  var status = document.getElementById('atualizar-status');
+  status.textContent = 'Procurando atualização…';
+  function recarregar() { location.reload(); }
+  if (!('serviceWorker' in navigator)) { recarregar(); return; }
+  navigator.serviceWorker.getRegistration().then(function (reg) {
+    if (!reg) { recarregar(); return; }
+    reg.update().then(function () {
+      if (reg.waiting) reg.waiting.postMessage({ tipo: 'pular-espera' });
+      status.textContent = 'Atualizando…';
+      setTimeout(recarregar, 600);
+    }).catch(recarregar);
+  }).catch(recarregar);
+});
