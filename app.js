@@ -2080,7 +2080,7 @@ document.querySelectorAll('[data-detalhes]').forEach(function (btn) {
 
 
 /* Botão atualizar: busca versão nova e recarrega sem fechar o app. */
-document.getElementById('btn-atualizar-app').addEventListener('click', function () {
+function atualizarApp() {
   var status = document.getElementById('atualizar-status');
   status.textContent = 'Procurando atualização…';
   function recarregar() { location.reload(); }
@@ -2094,3 +2094,6 @@ document.getElementById('btn-atualizar-app').addEventListener('click', function 
     }).catch(recarregar);
   }).catch(recarregar);
 });
+
+document.getElementById('btn-atualizar-app').addEventListener('click', atualizarApp);
+document.getElementById('btn-atualizar-config').addEventListener('click', atualizarApp);
