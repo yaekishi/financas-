@@ -150,8 +150,300 @@ function totaisCartoes(ciclo) {
   return r;
 }
 
+/* ---------- Backup redundante no aparelho ----------
+   A config (URL/senha) e o estado completo ficam em TRÊS cópias neste
+   aparelho: localStorage, IndexedDB e Cache Storage — mais um cookie de
+   longa duração só com a URL (a senha NUNCA vai pro cookie). Se o iOS
+   limpar uma cópia, ao abrir o app restaura das outras. Nada disso vai
+   pro GitHub; pra nuvem continua subindo só o estado, sem config.
+   Atenção: abrir pelo Safari e pelo ícone da tela inicial são
+   armazenamentos separados no iOS — a redundância vale dentro de cada um. */
+var IDB_NOME = 'financas-novo';
+var IDB_STORE = 'kv';
+var IDB_CHAVE_ESTADO = 'estado';
+var CACHE_BACKUP = 'financas-config';
+var COOKIE_URL = 'financas-url';
+var backupCopias = { localStorage: false, indexedDB: false, cache: false, cookieUrl: false };
+try { backupCopias.localStorage = !!localStorage.getItem(STORAGE_KEY); } catch (e) { /* sem localStorage */ }
+var backupVerificado = false; /* só espelha nas cópias depois de conferir o que já existe */
+var backupLeituraFalhou = false;
+var armazenamentoPersistente = false;
+var configNaAbertura = JSON.stringify(estado.config || {});
+var configMexidaAntesVerificar = false;
+var filaBackup = Promise.resolve();
+var seqBackup = 0;
+var promessaIdb = null;
+
+function temConfig(e) {
+  return !!(e && e.config && e.config.url && e.config.url.trim() && e.config.senha);
+}
+function estadoSemDados(e) {
+  return !e || (!temConfig(e) && !(e.atualizadoEm > 0));
+}
+function estadoValido(e) {
+  return !!(e && e.versao === 1 && Array.isArray(e.fixas) && Array.isArray(e.cartoes));
+}
+function normalizarEstado(e) {
+  if (!e.valoresVariaveisPorCiclo) e.valoresVariaveisPorCiclo = {};
+  if (!e.pagosPorCiclo) e.pagosPorCiclo = {};
+  if (!e.cartoesPagosPorCiclo) e.cartoesPagosPorCiclo = {};
+  if (!e.parceladosPagosPorCiclo) e.parceladosPagosPorCiclo = {};
+  if (!e.compras) e.compras = [];
+  if (!e.poupancas) e.poupancas = [
+    { id: 'poup-emergencia', nome: 'Emergência', meta: 0, guardado: 0, aporteMensal: 0 },
+    { id: 'poup-pc', nome: 'PC gamer', meta: 0, guardado: 0, aporteMensal: 0 }
+  ];
+  if (!e.config) e.config = { url: '', senha: '' };
+  if (typeof e.atualizadoEm !== 'number') e.atualizadoEm = 0;
+  if (!e.acesso || typeof e.acesso !== 'object' ||
+      (!e.acesso.editorHash && !e.acesso.leitorHash)) e.acesso = null;
+  e.compras.forEach(function (c) {
+    if (c.setor === undefined) c.setor = null;
+    if (c.descricao === undefined) c.descricao = '';
+    if (c.titular === undefined) c.titular = '';
+  });
+  e.cartoes.forEach(function (c) {
+    if (!c.tipo) c.tipo = (c.id === 'swedbank' || /débito|debito/i.test(c.nome)) ? 'debito' : 'credito';
+  });
+  return e;
+}
+function atualizarStatusBackup() {
+  var el = document.getElementById('backup-local-status');
+  if (!el) return;
+  var copias = (backupCopias.localStorage ? 1 : 0) +
+               (backupCopias.indexedDB ? 1 : 0) +
+               (backupCopias.cache ? 1 : 0);
+  var txt;
+  if (!backupVerificado) txt = 'Backup no aparelho: verificando cópias…';
+  else if (copias > 0) {
+    txt = 'Backup no aparelho: ativo (' + copias + (copias === 1 ? ' cópia' : ' cópias') +
+      (backupCopias.cookieUrl ? ' + URL em cookie' : '') + ')';
+  } else txt = 'Backup no aparelho: indisponível neste navegador';
+  if (armazenamentoPersistente) txt += ' · armazenamento persistente';
+  el.textContent = txt;
+}
+function mostrarAvisoRestaurado(txt) {
+  var el = document.getElementById('aviso-restaurado');
+  if (!el) return;
+  el.textContent = txt;
+  el.style.display = '';
+}
+function comTimeout(promessa, ms, valorTimeout) {
+  return Promise.race([
+    promessa,
+    new Promise(function (resolve) { setTimeout(function () { resolve(valorTimeout); }, ms); })
+  ]);
+}
+
+/* --- IndexedDB --- */
+function idbAbrir() {
+  if (promessaIdb) return promessaIdb;
+  promessaIdb = new Promise(function (resolve) {
+    var req;
+    try {
+      if (!window.indexedDB) { resolve(null); return; }
+      req = indexedDB.open(IDB_NOME, 1);
+    } catch (e) { resolve(null); return; }
+    req.onupgradeneeded = function () {
+      try { req.result.createObjectStore(IDB_STORE); } catch (e) { /* já existe */ }
+    };
+    req.onsuccess = function () { resolve(req.result); };
+    req.onerror = function () { promessaIdb = null; resolve(null); };
+    req.onblocked = function () { promessaIdb = null; resolve(null); };
+  });
+  return promessaIdb;
+}
+/* Retorna {ok, valor}: ok=false é erro de leitura/escrita, diferente de vazio. */
+function idbTransacao(modo, operacao) {
+  return idbAbrir().then(function (db) {
+    if (!db) return { ok: false, valor: null };
+    return new Promise(function (resolve) {
+      var tx, req;
+      try {
+        tx = db.transaction(IDB_STORE, modo);
+        req = operacao(tx.objectStore(IDB_STORE));
+      } catch (e) { resolve({ ok: false, valor: null }); return; }
+      var valor = null, deuErro = false;
+      req.onsuccess = function () { valor = req.result; };
+      req.onerror = function () { deuErro = true; };
+      tx.oncomplete = function () { resolve({ ok: !deuErro, valor: valor }); };
+      tx.onerror = function () { resolve({ ok: false, valor: null }); };
+      tx.onabort = function () { resolve({ ok: false, valor: null }); };
+    });
+  }).catch(function () { return { ok: false, valor: null }; });
+}
+
+/* --- Cache Storage (o service worker preserva este cache e nunca serve esta chave) --- */
+function urlChaveBackup() {
+  try { return new URL('config-backup.json', location.href).href; }
+  catch (e) { return null; }
+}
+function cacheGravar(json) {
+  var chave = urlChaveBackup();
+  if (!window.caches || typeof Response === 'undefined' || !chave) return Promise.resolve(false);
+  return caches.open(CACHE_BACKUP).then(function (c) {
+    return c.put(chave, new Response(json, { headers: { 'Content-Type': 'application/json' } }));
+  }).then(function () { return true; }).catch(function () { return false; });
+}
+function cacheLer() {
+  var chave = urlChaveBackup();
+  if (!window.caches || !chave) return Promise.resolve({ ok: false, valor: null });
+  return caches.open(CACHE_BACKUP).then(function (c) {
+    return c.match(chave);
+  }).then(function (resp) {
+    if (!resp) return { ok: true, valor: null };
+    return resp.text().then(function (txt) { return { ok: true, valor: txt }; });
+  }).catch(function () { return { ok: false, valor: null }; });
+}
+
+/* --- Cookie só com a URL (senha nunca) --- */
+function lerCookieUrl() {
+  try {
+    var partes = document.cookie ? document.cookie.split(';') : [];
+    for (var i = 0; i < partes.length; i++) {
+      var p = partes[i].trim();
+      if (p.indexOf(COOKIE_URL + '=') === 0) {
+        return decodeURIComponent(p.slice(COOKIE_URL.length + 1));
+      }
+    }
+  } catch (e) { /* cookie indisponível */ }
+  return '';
+}
+function gravarCookieUrl(url) {
+  try {
+    var caminho = location.pathname.replace(/[^\/]*$/, '') || '/';
+    var base = COOKIE_URL + '=' + encodeURIComponent(url || '') +
+      '; path=' + caminho + '; SameSite=Lax' +
+      (location.protocol === 'https:' ? '; Secure' : '');
+    document.cookie = url ? base + '; max-age=' + (60 * 60 * 24 * 365 * 10)
+                          : base + '; max-age=0';
+    backupCopias.cookieUrl = !!url && lerCookieUrl() === url;
+  } catch (e) { backupCopias.cookieUrl = false; }
+}
+
+/* Espelha o estado nas cópias assíncronas, em fila e só a escrita mais nova. */
+function gravarBackupRedundante(json) {
+  if (!backupVerificado) return Promise.resolve(false);
+  /* Leitura do backup falhou e a config atual está vazia: não sobrescreve
+     uma cópia que pode ser a única com a config salva. */
+  if (backupLeituraFalhou && !temConfig(estado)) return Promise.resolve(false);
+  var minhaSeq = ++seqBackup;
+  filaBackup = filaBackup.then(function () {
+    if (minhaSeq !== seqBackup) return false; /* já tem escrita mais nova na fila */
+    return Promise.all([
+      comTimeout(idbTransacao('readwrite', function (store) {
+        return store.put(json, IDB_CHAVE_ESTADO);
+      }), 5000, { ok: false }).then(function (r) { return r.ok; }),
+      comTimeout(cacheGravar(json), 5000, false)
+    ]).then(function (res) {
+      backupCopias.indexedDB = res[0];
+      backupCopias.cache = res[1];
+      atualizarStatusBackup();
+      return res[0] || res[1];
+    });
+  }).catch(function () { return false; });
+  return filaBackup;
+}
+
+function pedirArmazenamentoPersistente() {
+  try {
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().then(function (ok) {
+        armazenamentoPersistente = !!ok;
+        atualizarStatusBackup();
+      }).catch(function () { /* segue sem */ });
+    }
+  } catch (e) { /* segue sem */ }
+}
+
+/* Ao abrir: confere as cópias. Se o localStorage zerou (ou está atrás do
+   backup), restaura estado/config automaticamente. Se a config foi
+   limpada de propósito, as cópias foram espelhadas vazias e nada volta. */
+function verificarBackupRedundante() {
+  pedirArmazenamentoPersistente();
+  atualizarStatusBackup();
+  return Promise.all([
+    comTimeout(idbTransacao('readonly', function (store) {
+      return store.get(IDB_CHAVE_ESTADO);
+    }), 3000, { ok: false, valor: null }),
+    comTimeout(cacheLer(), 3000, { ok: false, valor: null })
+  ]).then(function (res) {
+    var candidatos = [];
+    res.forEach(function (r, i) {
+      if (!r.ok) { backupLeituraFalhou = true; return; }
+      if (i === 0) backupCopias.indexedDB = !!r.valor;
+      else backupCopias.cache = !!r.valor;
+      if (r.valor) {
+        try {
+          var obj = JSON.parse(r.valor);
+          if (estadoValido(obj)) candidatos.push(obj);
+        } catch (e) { /* cópia corrompida: ignora */ }
+      }
+    });
+    candidatos.sort(function (a, b) { return (b.atualizadoEm || 0) - (a.atualizadoEm || 0); });
+    var candidato = candidatos[0] || null;
+    var restaurou = false;
+    if (candidato && !configMexidaAntesVerificar) {
+      if (estadoSemDados(estado) || (candidato.atualizadoEm || 0) > (estado.atualizadoEm || 0)) {
+        var configAtual = estado.config;
+        estado = normalizarEstado(candidato);
+        garantirParcelados();
+        /* Config preenchida neste aparelho é a mais recente: ela vence. */
+        if (temConfig({ config: configAtual })) estado.config = configAtual;
+        restaurou = true;
+      } else if (!temConfig(estado) && temConfig(candidato)) {
+        estado.config = candidato.config;
+        restaurou = true;
+      }
+    }
+    if (!restaurou && !temConfig(estado) && !configMexidaAntesVerificar) {
+      var urlCookie = lerCookieUrl();
+      if (urlCookie) {
+        estado.config = { url: urlCookie, senha: '' };
+        backupCopias.cookieUrl = true;
+        restaurou = true;
+      }
+    }
+    backupVerificado = true;
+    if (restaurou) {
+      persistir(); /* regrava a cópia que sumiu */
+      renderTudo();
+      verificarAcessoAposEstado();
+      if (temConfig(estado) || estado.config.url) {
+        mostrarAvisoRestaurado('Configuração restaurada do backup do aparelho');
+      }
+      if (!estaBloqueado()) {
+        iniciarHeartbeat();
+        if (configPreenchida()) reconciliarNuvem().then(sincronizar);
+      }
+    } else if (!(backupLeituraFalhou && estadoSemDados(estado))) {
+      persistir(); /* semeia/atualiza as cópias com o estado atual */
+    }
+    atualizarStatusBackup();
+    return restaurou;
+  }).catch(function () {
+    backupVerificado = true;
+    atualizarStatusBackup();
+    return false;
+  });
+}
+
 function persistir() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(estado)); } catch (e) { /* sem espaço */ }
+  var json = JSON.stringify(estado);
+  try {
+    localStorage.setItem(STORAGE_KEY, json);
+    backupCopias.localStorage = true;
+  } catch (e) { backupCopias.localStorage = false; }
+  var configAtualJson = JSON.stringify(estado.config || {});
+  if (!backupVerificado && configAtualJson !== configNaAbertura) {
+    configMexidaAntesVerificar = true;
+  }
+  /* Antes de conferir o backup, não apaga o cookie da URL com config vazia. */
+  if (backupVerificado || configAtualJson !== configNaAbertura) {
+    gravarCookieUrl(estado.config && estado.config.url ? estado.config.url.trim() : '');
+  }
+  gravarBackupRedundante(json);
+  atualizarStatusBackup();
 }
 
 /* Toda alteração local passa por aqui: carimba atualizadoEm, grava no
@@ -1651,7 +1943,9 @@ if ('serviceWorker' in navigator) {
 }
 
 document.getElementById('btn-sync2').addEventListener('click', function () { sincronizar(); });
-/* Ao abrir: reconcilia o estado com a nuvem e depois sincroniza as compras. */
+/* Ao abrir: confere o backup redundante do aparelho (restaura se o
+   localStorage zerou) e reconcilia o estado com a nuvem. */
+verificarBackupRedundante();
 if (!estaBloqueado()) iniciarHeartbeat();
 if (configPreenchida() && !estaBloqueado()) {
   setTimeout(function () { reconciliarNuvem().then(sincronizar); }, 800);

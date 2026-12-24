@@ -35,6 +35,7 @@
   <div id="heartbeat-topo" class="heartbeat sem-url" title="Conexão com a planilha">
     <span class="heartbeat-bolinha"></span><span id="heartbeat-topo-txt">URL não configurada</span>
   </div>
+  <div id="aviso-restaurado" class="muted" style="display:none"></div>
 </header>
 
 <main>
@@ -136,6 +137,8 @@
       <h2>Conexão com a planilha</h2>
       <p class="muted" id="conexao-resumo">URL não configurada</p>
       <p class="heartbeat-linha"><span class="heartbeat sem-url" id="heartbeat-config"><span class="heartbeat-bolinha"></span><span id="heartbeat-config-txt">URL não configurada</span></span></p>
+      <p class="muted" id="backup-local-status">Backup no aparelho: verificando cópias…</p>
+      <button type="button" class="btn-info" aria-label="Informações" data-info="Por que a URL pode sumir? O iPhone pode limpar os dados de um site pouco usado pra liberar espaço, e abrir pelo Safari e pelo ícone da tela inicial são armazenamentos separados: a configuração salva num não aparece no outro. Por isso o app guarda cópias da configuração e dos dados em três lugares do aparelho (localStorage, IndexedDB e Cache) e a URL também num cookie de longa duração — a senha nunca vai pro cookie. Se uma cópia sumir, o app restaura das outras ao abrir. As cópias ficam só neste aparelho: nada disso vai pro GitHub, e pra nuvem só sobem os dados, sem URL nem senha.">i</button>
       <button id="btn-abrir-conexao" class="btn secundario so-editor">Configurar</button>
     </div>
     <div class="card">
