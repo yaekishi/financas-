@@ -9,13 +9,20 @@ function uid() {
 }
 
 function estadoInicial() {
-  var fixasNomes = ['Aluguel', 'Eletricidade', 'Leasing (carro)', 'Plano celular',
-    'Internet', 'Seguro do imóvel', 'Seguro Ravena', 'Academia', 'ChatGPT', 'Mercado'];
+  var fixasSeed = [
+    { nome: 'Aluguel' }, { nome: 'Eletricidade', variavel: true, vencimento: 30 },
+    { nome: 'Leasing (carro)', vencimento: 1 }, { nome: 'Plano celular — Sidney' },
+    { nome: 'Plano celular — Fernanda' }, { nome: 'Internet' },
+    { nome: 'Seguro do imóvel' }, { nome: 'Seguro Ravena', frequencia: 'trimestral', mesAncora: 11 },
+    { nome: 'Academia' }, { nome: 'ChatGPT' }
+  ];
   return {
     versao: 1,
-    fixas: fixasNomes.map(function (nome) {
-      return { id: uid(), nome: nome, valor: 0, vencimento: null };
+    fixas: fixasSeed.map(function (f) {
+      return { id: uid(), nome: f.nome, valor: 0, vencimento: f.vencimento || null,
+        variavel: !!f.variavel, frequencia: f.frequencia || 'mensal', mesAncora: f.mesAncora };
     }),
+    valoresVariaveisPorCiclo: {}, /* { ciclo: { fixaId: valorInformado } } */
     pagosPorCiclo: {}, /* { '2026-12-22': { fixaId: true } } */
     cartoes: [
       { id: 'amex', nome: 'SAS Amex Premium', moeda: 'SEK', fatura: 0, vencimento: null },
@@ -39,6 +46,25 @@ try {
 } catch (e) {
   estado = estadoInicial();
 }
+
+/* Migração: separa plano celular em Sidney/Fernanda, remove Mercado,
+   marca Eletricidade como variável e Seguro Ravena como trimestral. */
+(function migrar() {
+  if (!estado.valoresVariaveisPorCiclo) estado.valoresVariaveisPorCiclo = {};
+  estado.fixas = estado.fixas.filter(function (f) { return f.nome !== 'Mercado'; });
+  var novas = [];
+  estado.fixas.forEach(function (f) {
+    if (f.nome === 'Plano celular') {
+      novas.push({ id: f.id + '-sidney', nome: 'Plano celular — Sidney', valor: 229, vencimento: f.vencimento || null, frequencia: 'mensal' });
+      novas.push({ id: f.id + '-fernanda', nome: 'Plano celular — Fernanda', valor: 220, vencimento: f.vencimento || null, frequencia: 'mensal' });
+    } else {
+      if (f.nome === 'Eletricidade') { f.variavel = true; if (!f.vencimento) f.vencimento = 30; }
+      if (f.nome === 'Seguro Ravena') { f.frequencia = 'trimestral'; if (f.mesAncora === undefined) f.mesAncora = 11; }
+      novas.push(f);
+    }
+  });
+  estado.fixas = novas;
+})();
 
 function salvar() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(estado)); } catch (e) { /* sem espaço */ }
@@ -99,6 +125,45 @@ function pagosDoCiclo(chave) {
   return estado.pagosPorCiclo[chave];
 }
 
+/* Trimestral: cobra no mês âncora e a cada 3 meses (ex.: dez, mar, jun, set).
+   O ciclo é identificado pelo salário que o abre; a conta entra no ciclo
+   cujo período contém o vencimento daquele mês. Simplificação: usa o mês
+   do início do ciclo + 1 quando o vencimento é no começo do mês seguinte. */
+function devidoNesteCiclo(f, ciclo) {
+  if (f.frequencia !== 'trimestral') return true;
+  var mes = ciclo.inicio.getMonth();
+  /* vencimento dia 1-21 cai no mês seguinte ao início do ciclo */
+  if (f.vencimento && f.vencimento <= 21) mes = (mes + 1) % 12;
+  var ancora = (f.mesAncora === undefined ? 11 : f.mesAncora);
+  return ((mes - ancora) % 3 + 3) % 3 === 0;
+}
+function proximaCobrancaTxt(f, ciclo) {
+  var meses = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+  var d = new Date(ciclo.inicio.getFullYear(), ciclo.inicio.getMonth(), 1);
+  for (var i = 1; i <= 3; i++) {
+    var t = new Date(d.getFullYear(), d.getMonth() + i, 1);
+    var fake = { inicio: new Date(t.getFullYear(), t.getMonth() - (f.vencimento && f.vencimento <= 21 ? 1 : 0), 22) };
+    if (devidoNesteCiclo(f, fake)) return meses[t.getMonth()];
+  }
+  return '';
+}
+/* Variável: perto do vencimento (5 dias antes até pagar) pede o valor do mês. */
+function precisaInformarValor(f, ciclo, pagos) {
+  if (!f.variavel || pagos[f.id]) return false;
+  var informados = estado.valoresVariaveisPorCiclo[ciclo.chave] || {};
+  if (informados[f.id] !== undefined) return false;
+  if (!f.vencimento) return true;
+  var hoje = new Date(); hoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  var venc = new Date(hoje.getFullYear(), hoje.getMonth(), f.vencimento);
+  if (venc < ciclo.inicio) venc = new Date(hoje.getFullYear(), hoje.getMonth() + 1, f.vencimento);
+  var dias = Math.round((venc - hoje) / 86400000);
+  return dias <= 5;
+}
+function valorNoCiclo(f, ciclo) {
+  var informados = estado.valoresVariaveisPorCiclo[ciclo.chave] || {};
+  return informados[f.id] !== undefined ? informados[f.id] : (Number(f.valor) || 0);
+}
+
 function renderFixas() {
   var ciclo = cicloAtual();
   var pagos = pagosDoCiclo(ciclo.chave);
@@ -112,22 +177,28 @@ function renderFixas() {
     return va - vb;
   });
 
-  var total = 0, totalPago = 0, qtdPagas = 0;
+  var total = 0, totalPago = 0, qtdPagas = 0, qtdDevidas = 0;
   estado.fixas.forEach(function (f) {
-    total += Number(f.valor) || 0;
-    if (pagos[f.id]) { totalPago += Number(f.valor) || 0; qtdPagas++; }
+    if (!devidoNesteCiclo(f, ciclo)) return;
+    qtdDevidas++;
+    total += valorNoCiclo(f, ciclo);
+    if (pagos[f.id]) { totalPago += valorNoCiclo(f, ciclo); qtdPagas++; }
   });
 
   ordenadas.forEach(function (f) {
+    var devido = devidoNesteCiclo(f, ciclo);
     var pago = !!pagos[f.id];
     var li = document.createElement('li');
     if (pago) li.className = 'pago';
+    if (!devido) li.className = 'fora-do-ciclo';
 
     var tick = document.createElement('button');
     tick.className = 'tick' + (pago ? ' marcado' : '');
     tick.textContent = pago ? '✓' : '';
     tick.setAttribute('aria-label', pago ? 'Desmarcar ' + f.nome : 'Marcar ' + f.nome + ' como pago');
+    tick.disabled = !devido;
     tick.addEventListener('click', function () {
+      if (!devido) return;
       if (pagos[f.id]) delete pagos[f.id]; else pagos[f.id] = true;
       salvar(); renderFixas();
     });
@@ -139,8 +210,24 @@ function renderFixas() {
     nome.textContent = f.nome;
     var sub = document.createElement('div');
     sub.className = 'sub';
-    sub.textContent = (f.vencimento ? 'Vence dia ' + f.vencimento + ' · ' : '') + fmtValor(f.valor, 'SEK');
+    sub.textContent = !devido
+      ? 'Trimestral · próxima cobrança em ' + proximaCobrancaTxt(f, ciclo)
+      : (f.vencimento ? 'Vence dia ' + f.vencimento + ' · ' : '') +
+        (f.frequencia === 'trimestral' ? 'Trimestral · ' : '') +
+        (f.variavel ? 'Variável · ' : '') + fmtValor(valorNoCiclo(f, ciclo), 'SEK');
     corpo.appendChild(nome); corpo.appendChild(sub);
+    if (devido && precisaInformarValor(f, ciclo, pagos)) {
+      var aviso = document.createElement('div');
+      aviso.className = 'aviso-valor';
+      aviso.textContent = '⚠️ Informe o valor deste mês (perto do vencimento):';
+      corpo.appendChild(aviso);
+      corpo.appendChild(campoNumero('Valor deste mês (kr)', '', function (v) {
+        if (!estado.valoresVariaveisPorCiclo[ciclo.chave]) estado.valoresVariaveisPorCiclo[ciclo.chave] = {};
+        estado.valoresVariaveisPorCiclo[ciclo.chave][f.id] = v;
+        f.valor = v; /* vira a referência do próximo mês */
+        salvar(); renderFixas();
+      }));
+    }
 
     var campos = document.createElement('div');
     campos.className = 'campos';
@@ -171,7 +258,7 @@ function renderFixas() {
   var pct = total > 0 ? Math.round(totalPago / total * 100) : 0;
   document.getElementById('fixas-barra').style.width = pct + '%';
   document.getElementById('fixas-progresso-txt').textContent =
-    qtdPagas + ' de ' + estado.fixas.length + ' contas pagas neste ciclo (' + pct + '% do valor)';
+    qtdPagas + ' de ' + qtdDevidas + ' contas pagas neste ciclo (' + pct + '% do valor)';
 }
 
 function campoNumero(rotulo, valor, aoMudar, min, max) {
