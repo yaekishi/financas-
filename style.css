@@ -158,3 +158,8 @@ input,select{min-height:44px;border-radius:12px}
 .heartbeat-linha{margin:8px 0 2px}
 @keyframes heartbeat-pulso{0%{box-shadow:0 0 0 0 rgba(52,199,89,.55)}70%{box-shadow:0 0 0 8px rgba(52,199,89,0)}100%{box-shadow:0 0 0 0 rgba(52,199,89,0)}}
 @keyframes heartbeat-pisca{from{opacity:.35}to{opacity:1}}
+
+.btn-sync-icone{display:flex;align-items:center;justify-content:center;gap:10px}
+.icone-sync{width:34px;height:34px;border-radius:10px}
+.btn-sync-icone.sincronizando .icone-sync{animation:girar 1s linear infinite}
+@keyframes girar{to{transform:rotate(360deg)}}

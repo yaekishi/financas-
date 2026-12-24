@@ -936,7 +936,7 @@ function enviarEstado() {
     ultimoEnviadoEm = enviadoEm;
     statusNuvem('Dados salvos na nuvem às ' + horaAgora() + '.');
     return true;
-  }).catch(function (err) {
+  }).then(function () { if (btnSync2) btnSync2.classList.remove('sincronizando'); }).catch(function (err) { if (btnSync2) btnSync2.classList.remove('sincronizando');
     statusNuvem('Sem internet ou script inacessível (' + (err && err.message ? err.message : err) +
       ') — fica no aparelho e sobe depois.');
     return false;
@@ -1021,6 +1021,8 @@ function sincronizar() {
   var url = estado.config.url.trim();
   if (!url) { status.textContent = 'Cole a URL do Apps Script e salve antes de sincronizar.'; return; }
   status.textContent = 'Sincronizando…';
+  var btnSync2 = document.getElementById('btn-sync2');
+  if (btnSync2) btnSync2.classList.add('sincronizando');
   postScript({ segredo: estado.config.senha, acao: 'compras' }).then(function (dados) {
     if (!dados || !Array.isArray(dados.compras)) {
       status.textContent = 'Resposta inesperada do script: ' + JSON.stringify(dados).slice(0, 120);
