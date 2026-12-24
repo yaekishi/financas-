@@ -617,3 +617,8 @@ input,select{height:48px; min-height:48px; font-size:16px; line-height:1.2}
 }
 .poup-remover:active{color:var(--vermelho); border-color:rgba(255,69,58,.5); transform:scale(.92)}
 body.somente-leitura .poup-remover{display:none !important}
+.salario-acoes{display:flex;gap:6px}
+.salario-form{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.salario-campo{display:flex;flex-direction:column;gap:5px;color:var(--muted);font-size:13px;margin:0}
+.salario-form .salario-btn{align-self:flex-start;padding:12px 18px}
+.salario-aviso-deficit{margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(255,159,10,.13);border:1px solid rgba(255,159,10,.4);color:#ffd60a;font-size:13px;line-height:1.45}
