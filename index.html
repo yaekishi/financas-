@@ -174,7 +174,7 @@
     <div class="card so-editor">
       <h2>Adicionar compra manual</h2>
       <label>Loja<input id="compra-loja" type="text" placeholder="Ex.: ICA" autocomplete="off"></label>
-      <label>Valor<input id="compra-valor" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0,00"></label>
+      <label>Valor<span class="campo-valor-wrap"><input id="compra-valor" class="input-valor com-sufixo" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00"><span class="campo-valor-sufixo" aria-hidden="true">kr</span></span></label>
       <label>Cartão<select id="compra-cartao"></select></label>
       <button id="btn-add-compra" class="btn primario">Adicionar compra</button>
     </div>
@@ -301,7 +301,7 @@
     <div class="modal-cab"><h2 id="modal-valor-titulo">Valor</h2>
       <button type="button" class="modal-fechar" data-fechar="modal-valor" aria-label="Fechar">✕</button></div>
     <p class="muted" id="modal-valor-desc"></p>
-    <label><span id="modal-valor-rotulo">Valor (kr)</span><input id="modal-valor-input" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0,00"></label>
+    <label><span id="modal-valor-rotulo">Valor</span><span class="campo-valor-wrap"><input id="modal-valor-input" class="input-valor com-sufixo" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00"><span class="campo-valor-sufixo" aria-hidden="true">kr</span></span></label>
     <div class="modal-botoes">
       <button type="button" id="btn-valor-cancelar" class="btn secundario">Cancelar</button>
       <button type="button" id="btn-valor-salvar" class="btn primario">Salvar</button>

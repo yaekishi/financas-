@@ -922,6 +922,80 @@ function fmtValor(v, moeda) {
   return moeda === 'BRL' ? 'R$ ' + txt : txt + ' kr';
 }
 
+/* ---------- Inputs de valor: padrão único no app inteiro ----------
+   Mesmo visual (classe .input-valor), teclado numérico no iPhone
+   (type=text + inputmode=decimal, pra aceitar vírgula e a formatação
+   com espaço de milhar — type=number rejeitaria "1 234,56"),
+   sufixo de moeda discreto e formatação ao sair do campo. */
+function parseValor(txt) {
+  if (typeof txt === 'number') return txt;
+  var s = String(txt === null || txt === undefined ? '' : txt)
+    .replace(/R\$|kr|SEK|BRL/gi, '')
+    .replace(/[\s\u00A0\u202F]/g, '');
+  if (!s || !/^-?[\d.,]+$/.test(s)) return NaN;
+  var temVirgula = s.indexOf(',') >= 0, temPonto = s.indexOf('.') >= 0;
+  if (temVirgula && temPonto) {
+    /* O último separador é o decimal; o outro é milhar.
+       "1.234,56" e "1,234.56" viram 1234.56. */
+    if (s.lastIndexOf(',') > s.lastIndexOf('.')) s = s.replace(/\./g, '').replace(',', '.');
+    else s = s.replace(/,/g, '');
+  } else if (temVirgula) {
+    var partes = s.split(',');
+    s = partes.length > 2
+      ? partes.slice(0, -1).join('') + '.' + partes[partes.length - 1]
+      : s.replace(',', '.');
+  } else if (temPonto && s.split('.').length > 2) {
+    var p = s.split('.');
+    s = p.slice(0, -1).join('') + '.' + p[p.length - 1];
+  }
+  return parseFloat(s);
+}
+function fmtValorInput(v) {
+  var n = Number(v) || 0;
+  return n.toLocaleString('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    .replace(/[\u00A0\u202F]/g, ' ');
+}
+function prepararInputValor(input, moeda, inteiro) {
+  input.type = 'text';
+  input.inputMode = inteiro ? 'numeric' : 'decimal';
+  input.setAttribute('inputmode', input.inputMode);
+  input.setAttribute('autocomplete', 'off');
+  input.classList.add('input-valor');
+  input.dataset.inteiro = inteiro ? '1' : '';
+  var wrap = input.parentNode;
+  if (!wrap || !wrap.classList || !wrap.classList.contains('campo-valor-wrap')) {
+    wrap = document.createElement('span');
+    wrap.className = 'campo-valor-wrap';
+    if (input.parentNode) input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+  }
+  var sufixo = wrap.querySelector('.campo-valor-sufixo');
+  if (!sufixo) {
+    sufixo = document.createElement('span');
+    sufixo.className = 'campo-valor-sufixo';
+    sufixo.setAttribute('aria-hidden', 'true');
+    wrap.appendChild(sufixo);
+  }
+  sufixo.textContent = inteiro ? '' : (moeda === 'BRL' ? 'R$' : 'kr');
+  sufixo.style.display = inteiro ? 'none' : '';
+  input.classList.toggle('com-sufixo', !inteiro);
+  if (!input.dataset.valorPreparado) {
+    input.dataset.valorPreparado = '1';
+    /* Formata ao sair do campo, sem atrapalhar a digitação. */
+    input.addEventListener('blur', function () {
+      if (!String(input.value).trim()) return;
+      var v = parseValor(input.value);
+      if (isNaN(v)) return;
+      input.value = input.dataset.inteiro
+        ? String(Math.round(v)) : fmtValorInput(v);
+    });
+  }
+  return wrap;
+}
+function definirValorInput(input, v) {
+  input.value = (v === '' || v === null || v === undefined) ? '' : fmtValorInput(v);
+}
+
 
 /* ---------- Automações de ciclo ----------
    Virada: ao abrir num ciclo novo, fecha o anterior (snapshot), avança
@@ -1169,9 +1243,10 @@ function abrirPopupValorFixa(f, variavel, ciclo) {
     ? 'Informe o valor deste mês. Ele entra no total deste ciclo e vira a referência do próximo mês.'
     : 'Valor mensal desta conta fixa.';
   document.getElementById('modal-valor-rotulo').textContent =
-    variavel ? 'Valor deste mês (kr)' : 'Valor (kr)';
+    variavel ? 'Valor deste mês' : 'Valor';
   var input = document.getElementById('modal-valor-input');
-  input.value = variavel ? '' : (f.valor === null || f.valor === undefined ? '' : f.valor);
+  prepararInputValor(input, 'SEK');
+  if (variavel) input.value = ''; else definirValorInput(input, f.valor);
   abrirModal('modal-valor');
   setTimeout(function () { input.focus(); input.select(); }, 60);
 }
@@ -1182,17 +1257,17 @@ function abrirPopupValorCartao(cartao) {
   document.getElementById('modal-valor-desc').textContent =
     'Fatura atual deste cartão. Ela entra no total do mês' +
     (cartao.moeda === 'BRL' ? ' separada em R$, fora das contas em SEK.' : '.');
-  document.getElementById('modal-valor-rotulo').textContent =
-    cartao.moeda === 'BRL' ? 'Fatura atual (R$)' : 'Fatura atual (kr)';
+  document.getElementById('modal-valor-rotulo').textContent = 'Fatura atual';
   var input = document.getElementById('modal-valor-input');
-  input.value = cartao.fatura === null || cartao.fatura === undefined ? '' : cartao.fatura;
+  prepararInputValor(input, cartao.moeda);
+  definirValorInput(input, cartao.fatura);
   abrirModal('modal-valor');
   setTimeout(function () { input.focus(); input.select(); }, 60);
 }
 function salvarPopupValor() {
   if (!podeEditar() || !valorEditando) return;
   var input = document.getElementById('modal-valor-input');
-  var v = parseFloat(String(input.value).replace(',', '.'));
+  var v = parseValor(input.value);
   if (isNaN(v) || v < 0) v = 0;
   if (valorEditando.tipo === 'cartao') {
     var cartao = estado.cartoes.filter(function (x) { return x.id === valorEditando.id; })[0];
@@ -1221,6 +1296,8 @@ document.getElementById('btn-valor-cancelar').addEventListener('click', function
   valorEditando = null;
   fecharModal('modal-valor');
 });
+prepararInputValor(document.getElementById('modal-valor-input'), 'SEK');
+prepararInputValor(document.getElementById('compra-valor'), 'SEK');
 document.getElementById('modal-valor-input').addEventListener('keydown', function (ev) {
   if (ev.key === 'Enter') salvarPopupValor();
 });
@@ -1369,22 +1446,23 @@ function renderFixas() {
 }
 
 function campoNumero(rotulo, valor, aoMudar, min, max) {
+  var inteiro = min !== undefined;
   var label = document.createElement('label');
   label.textContent = rotulo;
   var input = document.createElement('input');
-  input.type = 'number';
-  input.inputMode = 'decimal';
-  input.step = '0.01';
-  if (min !== undefined) { input.min = min; input.max = max; input.step = '1'; input.inputMode = 'numeric'; }
-  input.value = valor === '' || valor === null || valor === undefined ? '' : valor;
-  input.placeholder = '0';
+  input.placeholder = inteiro ? '0' : '0,00';
   input.disabled = !podeEditar();
+  if (inteiro) {
+    input.value = valor === '' || valor === null || valor === undefined ? '' : String(Math.round(Number(valor) || 0));
+  } else {
+    definirValorInput(input, valor);
+  }
   input.addEventListener('change', function () {
     if (!podeEditar()) return;
-    var v = parseFloat(String(input.value).replace(',', '.'));
+    var v = parseValor(input.value);
     aoMudar(isNaN(v) ? 0 : v);
   });
-  label.appendChild(input);
+  label.appendChild(prepararInputValor(input, 'SEK', inteiro));
   return label;
 }
 
@@ -1617,7 +1695,13 @@ function renderCartoes() {
     select.appendChild(opt);
   });
   if (atual) select.value = atual;
+  atualizarSufixoCompra();
   aplicarPermissoes();
+}
+function atualizarSufixoCompra() {
+  var select = document.getElementById('compra-cartao');
+  var cartao = estado.cartoes.filter(function (c) { return c.id === select.value; })[0];
+  prepararInputValor(document.getElementById('compra-valor'), cartao ? cartao.moeda : 'SEK');
 }
 
 /* ---------- Apple Pay / sincronização ---------- */
@@ -1859,10 +1943,11 @@ document.getElementById('btn-add-parcelado').addEventListener('click', function 
   salvar(); renderParcelados(); renderCartoes();
 });
 
+document.getElementById('compra-cartao').addEventListener('change', atualizarSufixoCompra);
 document.getElementById('btn-add-compra').addEventListener('click', function () {
   if (!podeEditar()) return;
   var loja = document.getElementById('compra-loja').value.trim();
-  var valor = parseFloat(String(document.getElementById('compra-valor').value).replace(',', '.'));
+  var valor = parseValor(document.getElementById('compra-valor').value);
   var cartaoId = document.getElementById('compra-cartao').value;
   if (!loja || isNaN(valor) || valor <= 0) { alert('Preencha loja e um valor maior que zero.'); return; }
   var cartao = estado.cartoes.filter(function (c) { return c.id === cartaoId; })[0];
@@ -2285,7 +2370,7 @@ function renderParcelados() {
     campos.appendChild(campoTexto('Nome', p.nome, function (v) {
       p.nome = v; salvar(); renderParcelados();
     }));
-    campos.appendChild(campoNumero('Valor/mês (kr)', p.valorMes, function (v) {
+    campos.appendChild(campoNumero('Valor/mês', p.valorMes, function (v) {
       p.valorMes = Math.max(0, v); salvar(); renderParcelados(); renderCartoes();
     }));
     campos.appendChild(campoNumero('Parcela atual', p.parcelaAtual, function (v) {
@@ -2353,15 +2438,15 @@ function renderPoupancas() {
       (p.aporteMensal > 0 ? ' · aporte automático na virada do ciclo' +
         (p.ultimoAporteCiclo === cicloAtual().chave ? ' (já lançado neste ciclo)' : '') : '');
     var campos = card.querySelector('.campos');
-    campos.appendChild(campoNumero('Meta (kr)', p.meta, function (v) { p.meta = v; salvar(); renderPoupancas(); }));
-    campos.appendChild(campoNumero('Guardado (kr)', p.guardado, function (v) { p.guardado = v; salvar(); renderPoupancas(); }));
-    campos.appendChild(campoNumero('Aporte/mês (kr)', p.aporteMensal, function (v) { p.aporteMensal = v; salvar(); renderPoupancas(); }));
+    campos.appendChild(campoNumero('Meta', p.meta, function (v) { p.meta = v; salvar(); renderPoupancas(); }));
+    campos.appendChild(campoNumero('Guardado', p.guardado, function (v) { p.guardado = v; salvar(); renderPoupancas(); }));
+    campos.appendChild(campoNumero('Aporte/mês', p.aporteMensal, function (v) { p.aporteMensal = v; salvar(); renderPoupancas(); }));
     var aportar = document.createElement('button');
     aportar.className = 'btn primario so-editor';
     aportar.textContent = 'Aportar neste ciclo' + (p.aporteMensal ? ' (' + fmtValor(p.aporteMensal, 'SEK') + ')' : '');
     aportar.addEventListener('click', function () {
       if (!podeEditar()) return;
-      var v = p.aporteMensal > 0 ? p.aporteMensal : parseFloat(String(prompt('Valor do aporte (kr):') || '').replace(',', '.'));
+      var v = p.aporteMensal > 0 ? p.aporteMensal : parseValor(prompt('Valor do aporte (kr):') || '');
       if (!v || isNaN(v)) return;
       p.guardado = (Number(p.guardado) || 0) + v;
       p.ultimoAporteCiclo = cicloAtual().chave; /* não duplicar com o automático */
