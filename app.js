@@ -1212,6 +1212,13 @@ function renderCartoes() {
     if (iconeC) cab.appendChild(iconeC);
     cab.appendChild(h); cab.appendChild(moeda);
     card.appendChild(cab);
+    /* Fatura em destaque: é a informação principal do card */
+    var linhaFatura = document.createElement('div');
+    linhaFatura.className = 'cartao-fatura';
+    linhaFatura.innerHTML = '<span>Fatura</span><strong></strong>';
+    linhaFatura.querySelector('strong').textContent = fmtValor(cartao.fatura, cartao.moeda);
+    card.appendChild(linhaFatura);
+
     var acoesCartao = document.createElement('div');
     acoesCartao.className = 'acoes-item acoes-cartao';
     acoesCartao.appendChild(botaoPagamento(pagoCartao, 'fatura ' + cartao.nome, function () {
@@ -1230,58 +1237,39 @@ function renderCartoes() {
     }
     card.appendChild(acoesCartao);
 
-    var linhaFatura = document.createElement('div');
-    linhaFatura.className = 'resumo-linha';
-    linhaFatura.innerHTML = '<span>Fatura atual</span><strong></strong>';
-    linhaFatura.querySelector('strong').textContent = fmtValor(cartao.fatura, cartao.moeda);
-    card.appendChild(linhaFatura);
-
-    var compras = comprasDoCiclo(cartao.id, ciclo);
-    var totalCompras = compras.reduce(function (s, c) { return s + (Number(c.valor) || 0); }, 0);
-    var linha = document.createElement('div');
-    linha.className = 'resumo-linha';
-    linha.innerHTML = '<span>Compras neste ciclo</span><strong></strong>';
-    linha.querySelector('strong').textContent = fmtValor(totalCompras, cartao.moeda);
-    card.appendChild(linha);
+    /* Compras reais do ciclo: resumo curto e tocável, sem repetir o
+       histórico da planilha antiga (que continua na aba Compras) e sem
+       duplicar o valor quando ele é igual ao da fatura. */
+    var comprasReais = comprasDoCiclo(cartao.id, ciclo).filter(function (c) { return !ehHistorico(c); });
+    if (comprasReais.length > 0) {
+      var totalCompras = comprasReais.reduce(function (s, c) { return s + (Number(c.valor) || 0); }, 0);
+      var btnCompras = document.createElement('button');
+      btnCompras.type = 'button';
+      btnCompras.className = 'cartao-compras-resumo';
+      var rotulo = comprasReais.length + (comprasReais.length === 1 ? ' compra neste ciclo' : ' compras neste ciclo');
+      btnCompras.innerHTML = '<span></span><strong></strong>';
+      btnCompras.querySelector('span').textContent = rotulo + ' ›';
+      if (Math.abs(totalCompras - (Number(cartao.fatura) || 0)) > 0.005) {
+        btnCompras.querySelector('strong').textContent = fmtValor(totalCompras, cartao.moeda);
+      }
+      btnCompras.addEventListener('click', function () { irParaAba('compras'); });
+      card.appendChild(btnCompras);
+    }
 
     if (cartao.id === 'klarna') {
       var linhaP = document.createElement('div');
-      linhaP.className = 'resumo-linha';
+      linhaP.className = 'resumo-linha cartao-parcelados-linha';
       linhaP.innerHTML = '<span>Parcelados (mês)</span><strong></strong>';
       linhaP.querySelector('strong').textContent = fmtValor(totalParcelados(), 'SEK');
       card.appendChild(linhaP);
       var btnParc = document.createElement('button');
       btnParc.type = 'button';
-      btnParc.className = 'btn primario btn-parcelados';
+      btnParc.className = 'btn-parcelados-discreto';
       btnParc.textContent = 'Parcelados ›';
       btnParc.addEventListener('click', function () { irParaAba('parcelados'); });
       card.appendChild(btnParc);
     }
 
-    if (compras.length === 0) {
-      var vazio = document.createElement('div');
-      vazio.className = 'vazio';
-      vazio.textContent = 'Nenhuma compra neste ciclo.';
-      card.appendChild(vazio);
-    } else {
-      var ul = document.createElement('ul');
-      ul.className = 'compras';
-      compras.forEach(function (c) {
-        var li = document.createElement('li');
-        var esq = document.createElement('span');
-        esq.className = 'loja';
-        esq.textContent = c.loja || 'Compra';
-        var data = document.createElement('span');
-        data.className = 'data';
-        data.textContent = ' ' + fmtData(new Date(c.data));
-        esq.appendChild(data);
-        var dir = document.createElement('strong');
-        dir.textContent = fmtValor(c.valor, c.moeda || cartao.moeda);
-        li.appendChild(esq); li.appendChild(dir);
-        ul.appendChild(li);
-      });
-      card.appendChild(ul);
-    }
     wrap.appendChild(card);
   });
 
