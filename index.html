@@ -32,6 +32,9 @@
     <button id="btn-sair-leitura" class="sair-discreto">Sair</button>
   </div>
   <div id="ciclo-info"></div>
+  <div id="heartbeat-topo" class="heartbeat sem-url" title="Conexão com a planilha">
+    <span class="heartbeat-bolinha"></span><span id="heartbeat-topo-txt">URL não configurada</span>
+  </div>
 </header>
 
 <main>
@@ -118,14 +121,10 @@
   <!-- ABA CONFIG -->
   <section id="aba-config" class="aba">
     <div class="card">
-      <h2>Apple Pay (Apps Script)</h2>
-      <p class="muted">Cole aqui a URL da sua implantação do Apps Script e a senha que você definiu nele. Ficam salvas só neste aparelho.</p>
-      <p class="muted">Aparelho novo da Fernanda: abra o app (abre sem login, pois ainda não há dados), cole aqui a URL + a senha de <strong>leitura</strong> do script e toque em Salvar — os dados baixam da nuvem e, a partir daí, o login passa a valer nas próximas aberturas (senha de visualização definida pelo Sidney no card “Acesso / login”).</p>
-      <label>URL do Apps Script<input id="cfg-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" autocapitalize="off"></label>
-      <label>Senha<input id="cfg-senha" type="password" placeholder="Sua senha do script" autocomplete="off"></label>
-      <button id="btn-salvar-cfg" class="btn secundario">Salvar</button>
-      <button id="btn-sync" class="btn primario">Sincronizar compras</button>
-      <p id="sync-status" class="muted"></p>
+      <h2>Conexão com a planilha</h2>
+      <p class="muted" id="conexao-resumo">URL não configurada</p>
+      <p class="heartbeat-linha"><span class="heartbeat sem-url" id="heartbeat-config"><span class="heartbeat-bolinha"></span><span id="heartbeat-config-txt">URL não configurada</span></span></p>
+      <button id="btn-abrir-conexao" class="btn secundario so-editor">Configurar</button>
     </div>
     <div class="card">
       <h2>Banco de dados (nuvem)</h2>
@@ -137,15 +136,8 @@
     <div class="card" id="card-acesso">
       <h2>Acesso / login</h2>
       <p class="muted" id="acesso-status">Nenhuma senha de acesso definida: o app abre direto, sem login.</p>
-      <p class="muted">Defina duas senhas do <strong>app</strong> (diferentes das senhas do script): a de <strong>edição</strong> (Sidney, acesso total) e a de <strong>visualização</strong> (Fernanda, só vê — não edita nada). Só os hashes (SHA-256) são guardados e sobem pra nuvem, pra valerem no aparelho dela também.</p>
-      <p class="muted">⚠️ Guarde as duas senhas: sem elas ninguém entra. Se esquecer, a recuperação é apagar os hashes na aba “Estado” da planilha (campo <em>acesso</em> do JSON) — aí o app volta a abrir sem login e dá pra definir de novo.</p>
-      <label>Senha de edição (Sidney)<input id="acesso-editor" type="password" autocomplete="new-password"></label>
-      <label>Confirmar senha de edição<input id="acesso-editor2" type="password" autocomplete="new-password"></label>
-      <label>Senha de visualização (Fernanda)<input id="acesso-leitor" type="password" autocomplete="new-password"></label>
-      <label>Confirmar senha de visualização<input id="acesso-leitor2" type="password" autocomplete="new-password"></label>
-      <button id="btn-definir-acesso" class="btn primario">Definir senhas de acesso</button>
+      <button id="btn-abrir-acesso" class="btn secundario so-editor">Definir senhas</button>
       <button id="btn-sair-config" class="btn secundario" style="display:none">Sair (voltar pra tela de login)</button>
-      <p id="acesso-msg" class="muted"></p>
     </div>
     <div class="card so-editor">
       <h2>Dados</h2>
@@ -155,6 +147,35 @@
     </div>
   </section>
 </main>
+
+<!-- POPUPS DE CONFIGURAÇÃO (URL/senhas não ficam abertos na aba) -->
+<div class="modal-fundo" id="modal-conexao" style="display:none">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-conexao-titulo">
+    <div class="modal-cab"><h2 id="modal-conexao-titulo">Conexão com a planilha</h2>
+      <button class="modal-fechar" data-fechar="modal-conexao" aria-label="Fechar">✕</button></div>
+    <p class="muted">Cole aqui a URL da sua implantação do Apps Script e a senha que você definiu nele. Ficam salvas só neste aparelho.</p>
+    <p class="muted">Aparelho novo da Fernanda: abra o app (abre sem login, pois ainda não há dados), cole aqui a URL + a senha de <strong>leitura</strong> do script e toque em Salvar — os dados baixam da nuvem e, a partir daí, o login passa a valer nas próximas aberturas (senha de visualização definida pelo Sidney em “Acesso / login”).</p>
+    <label>URL do Apps Script<input id="cfg-url" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" autocapitalize="off"></label>
+    <label>Senha<input id="cfg-senha" type="password" placeholder="Sua senha do script" autocomplete="off"></label>
+    <button id="btn-salvar-cfg" class="btn secundario">Salvar</button>
+    <button id="btn-sync" class="btn primario">Sincronizar compras</button>
+    <p id="sync-status" class="muted"></p>
+  </div>
+</div>
+<div class="modal-fundo" id="modal-acesso" style="display:none">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-acesso-titulo">
+    <div class="modal-cab"><h2 id="modal-acesso-titulo">Acesso / login</h2>
+      <button class="modal-fechar" data-fechar="modal-acesso" aria-label="Fechar">✕</button></div>
+    <p class="muted">Defina duas senhas do <strong>app</strong> (diferentes das senhas do script): a de <strong>edição</strong> (Sidney, acesso total) e a de <strong>visualização</strong> (Fernanda, só vê — não edita nada). Só os hashes (SHA-256) são guardados e sobem pra nuvem, pra valerem no aparelho dela também.</p>
+    <p class="muted">⚠️ Guarde as duas senhas: sem elas ninguém entra. Se esquecer, a recuperação é apagar os hashes na aba “Estado” da planilha (campo <em>acesso</em> do JSON) — aí o app volta a abrir sem login e dá pra definir de novo.</p>
+    <label>Senha de edição (Sidney)<input id="acesso-editor" type="password" autocomplete="new-password"></label>
+    <label>Confirmar senha de edição<input id="acesso-editor2" type="password" autocomplete="new-password"></label>
+    <label>Senha de visualização (Fernanda)<input id="acesso-leitor" type="password" autocomplete="new-password"></label>
+    <label>Confirmar senha de visualização<input id="acesso-leitor2" type="password" autocomplete="new-password"></label>
+    <button id="btn-definir-acesso" class="btn primario">Definir senhas de acesso</button>
+    <p id="acesso-msg" class="muted"></p>
+  </div>
+</div>
 
 <nav id="abas">
   <button data-aba="fixas" class="ativa">Fixas</button>

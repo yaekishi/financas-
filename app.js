@@ -269,8 +269,10 @@ function aplicarPermissoes() {
   document.getElementById('acesso-status').textContent = acessoDefinido()
     ? 'Login ativo neste aparelho' + (leitor ? ' — você entrou em somente leitura.' :
         modoAcesso === 'editor' ? ' — você entrou com acesso de edição.' : '.') +
-      ' Pra trocar as senhas, preencha os campos abaixo de novo (as duas).'
+      ' Pra trocar as senhas, toque em Definir senhas e preencha as duas de novo.'
     : 'Nenhuma senha de acesso definida: o app abre direto, sem login.';
+  if (leitor || estaBloqueado()) { fecharModal('modal-conexao'); fecharModal('modal-acesso'); }
+  atualizarResumoConexao();
   var permitidos = { 'btn-sync': 1, 'btn-sync2': 1, 'btn-sair-config': 1,
     'btn-sair-leitura': 1, 'btn-login': 1, 'login-senha': 1 };
   document.querySelectorAll('input, select, button').forEach(function (el) {
@@ -293,6 +295,8 @@ function mostrarLogin() {
   setTimeout(function () { document.getElementById('login-senha').focus(); }, 50);
 }
 function sair() {
+  pararHeartbeat();
+  fecharModal('modal-conexao'); fecharModal('modal-acesso');
   guardarModoSessao(null);
   if (typeof timerEnvioNuvem !== 'undefined') clearTimeout(timerEnvioNuvem);
   if (acessoDefinido()) mostrarLogin();
@@ -316,6 +320,7 @@ function tentarLogin() {
     document.getElementById('login-senha').value = '';
     erro.textContent = '';
     renderTudo();
+    iniciarHeartbeat();
     /* Entrou: sincroniza (leitor só baixa; editor reconcilia normal). */
     if (configPreenchida()) reconciliarNuvem().then(sincronizar);
   });
@@ -372,6 +377,107 @@ document.getElementById('btn-definir-acesso').addEventListener('click', function
     msg.textContent = 'Senhas de acesso definidas. Na próxima abertura o app pede login; ' +
       'a Fernanda entra com a senha de visualização, em somente leitura.';
   });
+});
+
+
+/* ---------- Popups de configuração ----------
+   URL/senha do script e definição de senhas de acesso ficam atrás de
+   popup: na aba Config só aparecem resumo mascarado e botão. */
+function abrirModal(id) {
+  if (!podeEditar() || estaBloqueado()) return; /* leitor nunca abre */
+  var fundo = document.getElementById(id);
+  if (!fundo) return;
+  fundo.style.display = '';
+  var primeiro = fundo.querySelector('input');
+  if (primeiro) setTimeout(function () { primeiro.focus(); }, 50);
+}
+function fecharModal(id) {
+  var fundo = document.getElementById(id);
+  if (fundo) fundo.style.display = 'none';
+}
+function atualizarResumoConexao() {
+  var el = document.getElementById('conexao-resumo');
+  if (!el) return;
+  var temUrl = !!(estado.config && estado.config.url && estado.config.url.trim());
+  var temSenha = !!(estado.config && estado.config.senha);
+  el.textContent = temUrl
+    ? 'URL configurada •••' + (temSenha ? ' · senha definida •••' : ' · sem senha')
+    : 'URL não configurada';
+}
+document.getElementById('btn-abrir-conexao').addEventListener('click', function () { abrirModal('modal-conexao'); });
+document.getElementById('btn-abrir-acesso').addEventListener('click', function () { abrirModal('modal-acesso'); });
+document.querySelectorAll('[data-fechar]').forEach(function (btn) {
+  btn.addEventListener('click', function () { fecharModal(btn.dataset.fechar); });
+});
+['modal-conexao', 'modal-acesso'].forEach(function (id) {
+  document.getElementById(id).addEventListener('click', function (ev) {
+    if (ev.target === this) fecharModal(id); /* toque no fundo fecha */
+  });
+});
+document.addEventListener('keydown', function (ev) {
+  if (ev.key === 'Escape') { fecharModal('modal-conexao'); fecharModal('modal-acesso'); }
+});
+
+/* ---------- Heartbeat da conexão ("life bit") ----------
+   Ping leve (GET, o doGet do script responde "ok") ao abrir após o
+   login, a cada 60s com o app visível, ao voltar online e ao salvar
+   a config. Nunca expõe URL/senha; não pinga bloqueado nem oculto. */
+var timerHeartbeat = null;
+var heartbeatEmAndamento = false;
+function definirHeartbeat(classe, texto) {
+  [['heartbeat-topo', 'heartbeat-topo-txt'], ['heartbeat-config', 'heartbeat-config-txt']]
+    .forEach(function (par) {
+      var caixa = document.getElementById(par[0]);
+      var rotulo = document.getElementById(par[1]);
+      if (caixa) caixa.className = caixa.id === 'heartbeat-topo'
+        ? 'heartbeat ' + classe : 'heartbeat ' + classe;
+      if (rotulo) rotulo.textContent = texto;
+    });
+}
+function horaCompletaAgora() {
+  var d = new Date();
+  function dois(n) { return ('0' + n).slice(-2); }
+  return dois(d.getHours()) + ':' + dois(d.getMinutes()) + ':' + dois(d.getSeconds());
+}
+function pingHeartbeat() {
+  if (estaBloqueado() || document.hidden || heartbeatEmAndamento) return;
+  var url = (estado.config && estado.config.url || '').trim();
+  if (!url) { definirHeartbeat('sem-url', 'URL não configurada'); return; }
+  heartbeatEmAndamento = true;
+  definirHeartbeat('verificando', 'Verificando…');
+  var opcoes = { method: 'GET', cache: 'no-store' };
+  var timerTimeout = null;
+  if (typeof AbortController !== 'undefined') {
+    var controlador = new AbortController();
+    opcoes.signal = controlador.signal;
+    timerTimeout = setTimeout(function () { controlador.abort(); }, 8000);
+  }
+  fetch(url, opcoes).then(function (r) {
+    return r.text().then(function (txt) { return { ok: r.ok, txt: txt }; });
+  }).then(function (resp) {
+    if (resp.ok && resp.txt.trim() === 'ok') {
+      definirHeartbeat('ok', 'Conectado · respondeu às ' + horaCompletaAgora());
+    } else {
+      definirHeartbeat('erro', 'Sem resposta do script');
+    }
+  }).catch(function () {
+    definirHeartbeat('erro', 'Sem resposta do script');
+  }).then(function () {
+    if (timerTimeout) clearTimeout(timerTimeout);
+    heartbeatEmAndamento = false;
+  });
+}
+function iniciarHeartbeat() {
+  pararHeartbeat();
+  if (estaBloqueado()) return;
+  pingHeartbeat();
+  timerHeartbeat = setInterval(pingHeartbeat, 60000);
+}
+function pararHeartbeat() {
+  if (timerHeartbeat) { clearInterval(timerHeartbeat); timerHeartbeat = null; }
+}
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden) pingHeartbeat(); /* voltou a ficar visível: confere já */
 });
 
 /* ---------- Salário e ciclo ----------
@@ -999,6 +1105,8 @@ document.getElementById('btn-salvar-cfg').addEventListener('click', function () 
   estado.config.senha = document.getElementById('cfg-senha').value;
   persistir(); /* config não carimba atualizadoEm: quem decide é a reconciliação */
   document.getElementById('sync-status').textContent = 'Salvo neste aparelho.';
+  atualizarResumoConexao();
+  pingHeartbeat();
   reconciliarNuvem();
 });
 
@@ -1320,11 +1428,12 @@ if ('serviceWorker' in navigator) {
 
 document.getElementById('btn-sync2').addEventListener('click', function () { sincronizar(); });
 /* Ao abrir: reconcilia o estado com a nuvem e depois sincroniza as compras. */
+if (!estaBloqueado()) iniciarHeartbeat();
 if (configPreenchida() && !estaBloqueado()) {
   setTimeout(function () { reconciliarNuvem().then(sincronizar); }, 800);
 }
 /* Voltou a internet: sobe o que ficou pendente (ou baixa, se a nuvem venceu). */
-window.addEventListener('online', function () { reconciliarNuvem(); });
+window.addEventListener('online', function () { pingHeartbeat(); reconciliarNuvem(); });
 
 
 document.getElementById('btn-add-poupanca').addEventListener('click', function () {
