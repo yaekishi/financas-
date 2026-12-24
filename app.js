@@ -14,17 +14,8 @@ function garantirAutomacoes(e) {
   if (!Array.isArray(e.historicoCiclos)) e.historicoCiclos = [];
   if (e.ultimoCicloVisto === undefined) e.ultimoCicloVisto = null;
   if (!e.salarioPorCiclo || typeof e.salarioPorCiclo !== 'object' || Array.isArray(e.salarioPorCiclo)) e.salarioPorCiclo = {};
-  if (e.saldoInicial === undefined || e.saldoInicial === null || isNaN(Number(e.saldoInicial))) {
-    e.saldoInicial = null; e.saldoInicialCiclo = null;
-  } else {
-    /* Interno: pode ser negativo (ajuste pra exibição bater com o saldo
-       atual imputado); nunca aparece como saldo negativo. */
-    e.saldoInicial = Number(e.saldoInicial);
-    if (!e.saldoInicialCiclo) e.saldoInicialCiclo = cicloAtual().chave;
-  }
-  if (e.saldoAtualPendente === undefined || e.saldoAtualPendente === null ||
-      isNaN(Number(e.saldoAtualPendente))) e.saldoAtualPendente = null;
-  else e.saldoAtualPendente = Math.max(0, Number(e.saldoAtualPendente));
+  /* Saldo acumulado removido: campos antigos são ignorados/limpos. */
+  delete e.saldoInicial; delete e.saldoInicialCiclo; delete e.saldoAtualPendente;
   (e.poupancas || []).forEach(function (p) {
     if (p.ultimoAporteCiclo === undefined) p.ultimoAporteCiclo = null;
   });
@@ -66,9 +57,6 @@ function estadoInicial() {
     historicoCiclos: [], /* snapshots de ciclos fechados */
     ultimoCicloVisto: null, /* chave do último ciclo aberto (virada) */
     salarioPorCiclo: {}, /* { ciclo: salarioImputado } pedido a cada ciclo */
-    saldoInicial: null, /* ajuste interno (pode ser negativo) p/ exibir o saldo atual imputado */
-    saldoAtualPendente: null, /* saldo atual imputado aguardando o salário do ciclo */
-    saldoInicialCiclo: null, /* ciclo a partir do qual o saldo acumula */
     acesso: null, /* {editorHash, leitorHash} SHA-256 das senhas do app; null = sem login */
     atualizadoEm: 0, /* timestamp ms da última alteração; 0 = nunca sincronizou */
     config: { url: '', senha: '' }
@@ -1078,14 +1066,10 @@ function verificarViradaCiclo() {
   var ciclosPassados = Math.max(1,
     (atual.inicio.getFullYear() - anterior.inicio.getFullYear()) * 12 +
     (atual.inicio.getMonth() - anterior.inicio.getMonth()));
-  /* Snapshot do ciclo que fechou (idempotente por chave), com o saldo
-     acumulado da conta: a sobra fecha aqui e carrega pro ciclo novo. */
+  /* Snapshot do ciclo que fechou (idempotente por chave). Cada ciclo é
+     independente: a sobra fica só como histórico, sem somar no seguinte. */
   var tAnterior = totaisGeraisCiclo(anterior);
   var snapAnterior = estado.historicoCiclos.filter(function (h) { return h.chave === anterior.chave; })[0];
-  /* Snapshot já fechado manda no total daquele ciclo (não recalcula com
-     os valores de hoje). */
-  var contaAnterior = calcularSaldoConta(anterior,
-    snapAnterior ? Number(snapAnterior.totalMes) || 0 : tAnterior.totalMes);
   if (!snapAnterior) {
     snapAnterior = { chave: anterior.chave,
       rotulo: MESES_LONGOS[anterior.inicio.getMonth()] + '/' + anterior.inicio.getFullYear(),
@@ -1094,13 +1078,12 @@ function verificarViradaCiclo() {
     estado.historicoCiclos.push(snapAnterior);
     estado.historicoCiclos.sort(function (a, b) { return a.chave < b.chave ? -1 : 1; });
   }
-  if (contaAnterior) {
-    snapAnterior.salario = contaAnterior.salario;
-    snapAnterior.saldoAnterior = Math.max(0, contaAnterior.saldoAnterior);
-    snapAnterior.sobraCiclo = contaAnterior.sobraCiclo;
-    snapAnterior.saldo = contaAnterior.saldo;
-    snapAnterior.deficit = contaAnterior.deficit;
+  var salarioAnterior = salarioDoCiclo(anterior);
+  if (salarioAnterior) {
+    snapAnterior.salario = salarioAnterior;
+    snapAnterior.sobraCiclo = salarioAnterior - (Number(snapAnterior.totalMes) || 0);
   }
+  delete snapAnterior.saldoAnterior; delete snapAnterior.saldo; delete snapAnterior.deficit;
   /* Parcelados avançam uma parcela por ciclo passado, sem passar do total. */
   garantirParcelados();
   var avancaram = [];
@@ -1125,7 +1108,6 @@ function verificarViradaCiclo() {
   var aviso = 'Ciclo novo: ' + MESES_LONGOS[atual.inicio.getMonth()] + ' — anterior fechado.';
   if (avancaram.length) aviso += ' Parcelados: ' + avancaram.join(', ') + '.';
   if (aportes.length) aviso += ' Aporte automático: ' + aportes.join(', ') + '.';
-  if (contaAnterior) aviso += ' Saldo carregado pra este ciclo: ' + fmtValor(contaAnterior.saldo, 'SEK') + '.';
   mostrarAvisoCiclo(aviso);
   return true;
 }
@@ -1321,79 +1303,6 @@ function salarioDoCiclo(ciclo) {
   var v = Number(estado.salarioPorCiclo[ciclo.chave]);
   return v > 0 ? v : null;
 }
-/* Saldo acumulado igual conta principal:
-   saldo do ciclo = saldo anterior + salário − total do mês.
-   O usuário imputa o SALDO ATUAL da conta (o que vê no banco agora);
-   internamente saldoInicial = saldoAtual − salário + total do mês, pra
-   exibição bater exatamente com o imputado — por isso o ajuste interno
-   pode ser negativo, sem nunca aparecer como saldo negativo. A sobra de
-   cada ciclo soma sozinha no seguinte e o saldo exibido tem piso 0; o
-   que faltou no ciclo aparece como déficit, sem inventar dinheiro. */
-function saldoInicialInfo() {
-  garantirAutomacoes(estado);
-  return estado.saldoInicial === null ? null :
-    { valor: estado.saldoInicial, ciclo: estado.saldoInicialCiclo };
-}
-function calcularSaldoConta(ciclo, totalMes) {
-  var inicial = saldoInicialInfo();
-  if (!inicial) return null;
-  var ancora = cicloPorChave(inicial.ciclo);
-  if (!ancora || ancora.inicio > ciclo.inicio) return null;
-  var snapshots = {};
-  (estado.historicoCiclos || []).forEach(function (h) { snapshots[h.chave] = h; });
-  var saldoAnterior = inicial.valor;
-  var resultado = null;
-  for (var i = 0; i < 240; i++) {
-    var inicio = payday(ancora.inicio.getFullYear(), ancora.inicio.getMonth() + i);
-    var chave = chaveData(inicio);
-    if (inicio > ciclo.inicio) break;
-    var salario = Number(estado.salarioPorCiclo[chave]) || 0;
-    var total = null;
-    if (chave === ciclo.chave) total = Number(totalMes) || 0;
-    else if (snapshots[chave]) total = Number(snapshots[chave].totalMes) || 0;
-    if (total === null) {
-      /* Ciclo pulado sem snapshot: sem total conhecido, não movimenta
-         (nem salário nem gasto) pra não inventar saldo. */
-      resultado = { saldoAnterior: saldoAnterior, salario: salario, comprometido: null,
-        sobraCiclo: null, saldo: saldoAnterior, deficit: 0, incompleto: true };
-    } else {
-      var sobraCiclo = salario - total;
-      var bruto = saldoAnterior + sobraCiclo;
-      resultado = { saldoAnterior: saldoAnterior, salario: salario, comprometido: total,
-        sobraCiclo: sobraCiclo, saldo: Math.max(0, bruto),
-        deficit: Math.max(0, -bruto), incompleto: false };
-    }
-    saldoAnterior = resultado.saldo; /* piso 0 carrega pro próximo ciclo */
-    if (chave === ciclo.chave) break;
-  }
-  return resultado;
-}
-function definirSaldoAtual(saldoAtual, ciclo, totalMes, salario) {
-  garantirAutomacoes(estado);
-  estado.saldoInicial = saldoAtual - (Number(salario) || 0) + (Number(totalMes) || 0);
-  estado.saldoInicialCiclo = ciclo.chave; /* reancora no ciclo do ajuste */
-  estado.saldoAtualPendente = null;
-}
-function abrirPopupSaldoInicial(ciclo) {
-  if (!podeEditar()) return;
-  ciclo = ciclo || cicloAtual();
-  valorEditando = { tipo: 'saldoInicial', ciclo: ciclo.chave };
-  document.getElementById('modal-valor-titulo').textContent = 'Saldo atual da conta principal';
-  document.getElementById('modal-valor-desc').textContent =
-    'Impute o saldo que está na conta agora — o valor que você vê no banco. ' +
-    'O app ajusta a conta pra exibir exatamente esse valor; depois a sobra de ' +
-    'cada ciclo soma sozinha no seguinte e o saldo nunca fica negativo.';
-  document.getElementById('modal-valor-rotulo').textContent = 'Saldo atual';
-  var input = document.getElementById('modal-valor-input');
-  prepararInputValor(input, 'SEK');
-  var conta = calcularSaldoConta(ciclo, totaisGeraisCiclo(ciclo).totalMes);
-  if (conta && salarioDoCiclo(ciclo)) definirValorInput(input, conta.saldo);
-  else if (estado.saldoAtualPendente !== null && estado.saldoAtualPendente !== undefined)
-    definirValorInput(input, estado.saldoAtualPendente);
-  else input.value = '';
-  abrirModal('modal-valor');
-  setTimeout(function () { input.focus(); input.select(); }, 60);
-}
 function abrirPopupSalario(ciclo) {
   if (!podeEditar()) return;
   ciclo = ciclo || cicloAtual();
@@ -1419,28 +1328,6 @@ function salvarPopupValor() {
     if (!(v > 0)) { input.focus(); return; } /* salário precisa ser positivo */
     garantirAutomacoes(estado);
     estado.salarioPorCiclo[valorEditando.ciclo] = v;
-    if (estado.saldoAtualPendente !== null && estado.saldoAtualPendente !== undefined) {
-      var cicloSal = cicloPorChave(valorEditando.ciclo) || cicloAtual();
-      definirSaldoAtual(estado.saldoAtualPendente, cicloSal,
-        totaisGeraisCiclo(cicloSal).totalMes, v);
-    }
-    valorEditando = null;
-    fecharModal('modal-valor');
-    salvar(); renderInicio(); renderFixas();
-    return;
-  }
-  if (valorEditando.tipo === 'saldoInicial') {
-    garantirAutomacoes(estado);
-    var cicloSaldo = cicloPorChave(valorEditando.ciclo) || cicloAtual();
-    var salarioSaldo = salarioDoCiclo(cicloSaldo);
-    if (salarioSaldo) {
-      definirSaldoAtual(v, cicloSaldo, totaisGeraisCiclo(cicloSaldo).totalMes, salarioSaldo);
-    } else {
-      /* Sem salário ainda: guarda o saldo atual e ancora quando ele cair,
-         pra exibição continuar batendo com o banco. */
-      estado.saldoAtualPendente = v;
-      estado.saldoInicial = null; estado.saldoInicialCiclo = null;
-    }
     valorEditando = null;
     fecharModal('modal-valor');
     salvar(); renderInicio(); renderFixas();
@@ -2684,149 +2571,87 @@ function renderPoupancas() {
 
 
 
-/* Card da conta principal (Início e Fixas): solicita o saldo ATUAL da
-   conta (o que ele vê no banco agora) e o salário (a cada ciclo); com os
-   dois, o destaque é o SALDO acumulado, piso 0. */
+/* Card do salário (Início e Fixas): solicita o salário a cada ciclo.
+   Cada ciclo é independente: sobra = salário − total do mês, sem somar
+   nada do mês anterior nem carregar falta pro seguinte. */
 function renderSalarioCard(el, ciclo, t, compacto) {
   if (!el) return;
   el.innerHTML = '';
   el.className = 'salario-card' + (compacto ? ' compacto' : '');
   var salario = salarioDoCiclo(ciclo);
-  var inicial = saldoInicialInfo();
-  var pendente = (estado.saldoAtualPendente === null ||
-    estado.saldoAtualPendente === undefined) ? null : Number(estado.saldoAtualPendente);
-  var temSaldo = !!inicial || pendente !== null;
   var topo = document.createElement('div'); topo.className = 'salario-topo';
   var rot = document.createElement('span'); rot.className = 'inicio-rotulo';
-  rot.textContent = compacto ? 'Conta principal' : '🏦 Conta principal';
+  rot.textContent = compacto ? 'Salário do ciclo' : '💰 Salário do ciclo';
   topo.appendChild(rot);
-  if (podeEditar() && (salario || temSaldo)) {
+  if (podeEditar() && salario) {
     var acoes = document.createElement('span'); acoes.className = 'salario-acoes';
-    if (temSaldo) {
-      var btnSaldo = document.createElement('button');
-      btnSaldo.type = 'button'; btnSaldo.className = 'btn-editar-valor saldo-editar';
-      btnSaldo.textContent = '✏️'; btnSaldo.title = 'Ajustar saldo atual da conta principal';
-      btnSaldo.setAttribute('aria-label', 'Ajustar saldo atual da conta principal');
-      btnSaldo.addEventListener('click', function () { abrirPopupSaldoInicial(ciclo); });
-      acoes.appendChild(btnSaldo);
-    }
-    if (salario) {
-      var btn = document.createElement('button');
-      btn.type = 'button'; btn.className = 'btn-editar-valor salario-editar';
-      btn.textContent = '✏️'; btn.title = 'Editar salário';
-      btn.setAttribute('aria-label', 'Editar salário deste ciclo');
-      btn.addEventListener('click', function () { abrirPopupSalario(ciclo); });
-      acoes.appendChild(btn);
-    }
+    var btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'btn-editar-valor salario-editar';
+    btn.textContent = '✏️'; btn.title = 'Editar salário';
+    btn.setAttribute('aria-label', 'Editar salário deste ciclo');
+    btn.addEventListener('click', function () { abrirPopupSalario(ciclo); });
+    acoes.appendChild(btn);
     topo.appendChild(acoes);
   }
   el.appendChild(topo);
 
-  if (!salario || !temSaldo) {
+  if (!salario) {
     var pergunta = document.createElement('div');
     pergunta.className = 'salario-pergunta';
-    pergunta.textContent = !temSaldo && !salario
-      ? 'Qual é o saldo atual da conta e quanto foi o salário?'
-      : !temSaldo ? 'Qual é o saldo atual da conta principal?'
-      : 'Quanto foi o salário deste ciclo?';
+    pergunta.textContent = 'Quanto foi o salário deste ciclo?';
     el.appendChild(pergunta);
     var ajuda = document.createElement('div');
     ajuda.className = 'salario-ajuda';
     ajuda.textContent = podeEditar()
-      ? 'Impute o saldo que está na conta agora — o valor que você vê no banco. Depois é igual ao banco: a sobra de cada ciclo soma no mês seguinte e o saldo nunca fica negativo.'
+      ? 'Impute o salário deste ciclo pra ver quanto já está comprometido e quanto sobra.'
       : 'Ainda não foi imputado neste ciclo.';
     el.appendChild(ajuda);
-    if (temSaldo || salario) {
-      var conhecido = document.createElement('div');
-      conhecido.className = 'salario-detalhe';
-      conhecido.textContent = temSaldo && !salario
-        ? (pendente !== null
-          ? 'Saldo atual ' + fmtValor(pendente, 'SEK') + ' · falta o salário deste ciclo.'
-          : 'Saldo da conta já informado · falta o salário deste ciclo.')
-        : 'Salário ' + fmtValor(salario, 'SEK') + ' · falta o saldo atual da conta.';
-      el.appendChild(conhecido);
-    }
     if (podeEditar()) {
       var form = document.createElement('div'); form.className = 'salario-form';
-      var inputSaldo = null, inputSalario = null;
-      function campo(rotulo, classe, aria) {
-        var wrap = document.createElement('label'); wrap.className = 'salario-campo';
-        var txt = document.createElement('span'); txt.textContent = rotulo;
-        var input = document.createElement('input');
-        input.className = classe; input.placeholder = '0,00';
-        input.setAttribute('aria-label', aria);
-        wrap.appendChild(txt);
-        wrap.appendChild(prepararInputValor(input, 'SEK'));
-        form.appendChild(wrap);
-        return input;
-      }
-      if (!temSaldo) inputSaldo = campo('Saldo atual da conta', 'salario-input-saldo', 'Saldo atual da conta principal');
-      if (!salario) inputSalario = campo('Salário deste ciclo', 'salario-input-salario', 'Salário deste ciclo');
+      var wrap = document.createElement('label'); wrap.className = 'salario-campo';
+      var txt = document.createElement('span'); txt.textContent = 'Salário deste ciclo';
+      var inputSalario = document.createElement('input');
+      inputSalario.className = 'salario-input-salario'; inputSalario.placeholder = '0,00';
+      inputSalario.setAttribute('aria-label', 'Salário deste ciclo');
+      wrap.appendChild(txt);
+      wrap.appendChild(prepararInputValor(inputSalario, 'SEK'));
+      form.appendChild(wrap);
       var btnSalvar = document.createElement('button');
       btnSalvar.type = 'button'; btnSalvar.className = 'btn primario salario-btn';
-      btnSalvar.textContent = !temSaldo && !salario ? 'Salvar saldo e salário'
-        : !temSaldo ? 'Salvar saldo' : 'Imputar salário';
+      btnSalvar.textContent = 'Imputar salário';
       function imputar() {
         if (!podeEditar()) return;
-        var vSaldo = inputSaldo ? parseValor(inputSaldo.value) : null;
-        var vSalario = inputSalario ? parseValor(inputSalario.value) : null;
-        if (inputSaldo && (isNaN(vSaldo) || vSaldo < 0)) { inputSaldo.focus(); return; }
-        if (inputSalario && !(vSalario > 0)) { inputSalario.focus(); return; }
+        var vSalario = parseValor(inputSalario.value);
+        if (!(vSalario > 0)) { inputSalario.focus(); return; }
         garantirAutomacoes(estado);
-        if (inputSalario) estado.salarioPorCiclo[ciclo.chave] = vSalario;
-        if (inputSaldo) {
-          definirSaldoAtual(vSaldo, ciclo, t.totalMes,
-            inputSalario ? vSalario : salario);
-        } else if (inputSalario && pendente !== null) {
-          definirSaldoAtual(pendente, ciclo, t.totalMes, vSalario);
-        }
+        estado.salarioPorCiclo[ciclo.chave] = vSalario;
         salvar(); renderInicio(); renderFixas();
       }
       btnSalvar.addEventListener('click', imputar);
-      [inputSaldo, inputSalario].forEach(function (input) {
-        if (input) input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') imputar(); });
-      });
+      inputSalario.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') imputar(); });
       form.appendChild(btnSalvar);
       el.appendChild(form);
     }
     return;
   }
 
-  var conta = calcularSaldoConta(ciclo, t.totalMes);
   var comprometido = t.totalMes;
+  var sobra = salario - comprometido;
   var pct = Math.round(comprometido / salario * 100);
-  var saldoEl = document.createElement('div');
-  saldoEl.className = 'salario-sobra verde';
-  saldoEl.textContent = 'Saldo ' + fmtValor(conta.saldo, 'SEK');
-  el.appendChild(saldoEl);
+  var sobraEl = document.createElement('div');
+  sobraEl.className = 'salario-sobra ' + (sobra >= 0 ? 'verde' : 'vermelho');
+  sobraEl.textContent = (sobra >= 0 ? 'Sobra ' : 'Falta ') + fmtValor(Math.abs(sobra), 'SEK');
+  el.appendChild(sobraEl);
   var detalhe = document.createElement('div');
   detalhe.className = 'salario-detalhe';
-  detalhe.textContent = (conta.saldoAnterior > 0
-      ? 'Saldo anterior ' + fmtValor(conta.saldoAnterior, 'SEK') +
-        ' + salário ' + fmtValor(salario, 'SEK')
-      : 'Salário ' + fmtValor(salario, 'SEK')) +
+  detalhe.textContent = 'Salário ' + fmtValor(salario, 'SEK') +
     ' − comprometido ' + fmtValor(comprometido, 'SEK') + ' (' + pct + '% do salário)' +
-    ' · sobra do ciclo ' + (conta.sobraCiclo >= 0 ? '+' : '−') +
-      fmtValor(Math.abs(conta.sobraCiclo), 'SEK') +
     (t.faltaPagar > 0 ? ' · falta pagar ' + fmtValor(t.faltaPagar, 'SEK') : ' · tudo pago ✓');
   el.appendChild(detalhe);
-  if (conta.deficit > 0) {
-    var aviso = document.createElement('div');
-    aviso.className = 'salario-aviso-deficit';
-    aviso.textContent = '⚠️ Neste ciclo faltaram ' + fmtValor(conta.deficit, 'SEK') +
-      ' pra fechar a conta — saldo em 0, igual conta que não fica negativa.';
-    el.appendChild(aviso);
-  } else if (conta.sobraCiclo < 0) {
-    var aviso2 = document.createElement('div');
-    aviso2.className = 'salario-aviso-deficit';
-    aviso2.textContent = 'Neste ciclo saiu ' + fmtValor(-conta.sobraCiclo, 'SEK') +
-      ' a mais que o salário, coberto pelo saldo anterior.';
-    el.appendChild(aviso2);
-  }
   var barra = document.createElement('div'); barra.className = 'barra salario-barra';
   var fill = document.createElement('div');
   fill.style.width = Math.min(100, Math.max(0, pct)) + '%';
-  if (conta.sobraCiclo < 0) fill.className = 'estourado';
+  if (sobra < 0) fill.className = 'estourado';
   barra.appendChild(fill);
   el.appendChild(barra);
   var legenda = document.createElement('div');
@@ -2960,18 +2785,10 @@ function renderInicio() {
     (ciclo.diasRestantes === 1 ? ' dia' : ' dias') + ' restantes';
   if (salario) {
     var prevTotal = (t.totalMes - t.faltaPagar) + prev.valor;
-    var contaPrev = calcularSaldoConta(ciclo, t.totalMes);
-    if (contaPrev) {
-      var prevSaldoBruto = contaPrev.saldoAnterior + salario - prevTotal;
-      prevDetalhe = 'No ritmo atual: saldo previsto ' + fmtValor(Math.max(0, prevSaldoBruto), 'SEK') +
-        ' · ' + Math.round(prevTotal / salario * 100) + '% do salário' +
-        (prevSaldoBruto < 0 ? ' · faltariam ' + fmtValor(-prevSaldoBruto, 'SEK') + ' (saldo em 0)' : '');
-    } else {
-      var prevSobra = salario - prevTotal;
-      prevDetalhe = 'No ritmo atual: ' + Math.round(prevTotal / salario * 100) +
-        '% do salário · ' + (prevSobra >= 0 ? 'sobraria ' : 'faltaria ') +
-        fmtValor(Math.abs(prevSobra), 'SEK');
-    }
+    var prevSobra = salario - prevTotal;
+    prevDetalhe = 'No ritmo atual: ' + Math.round(prevTotal / salario * 100) +
+      '% do salário · ' + (prevSobra >= 0 ? 'sobraria ' : 'faltaria ') +
+      fmtValor(Math.abs(prevSobra), 'SEK');
   }
   document.getElementById('inicio-previsao-detalhe').textContent = prevDetalhe;
 

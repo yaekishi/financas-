@@ -621,4 +621,3 @@ body.somente-leitura .poup-remover{display:none !important}
 .salario-form{display:flex;flex-direction:column;gap:10px;margin-top:12px}
 .salario-campo{display:flex;flex-direction:column;gap:5px;color:var(--muted);font-size:13px;margin:0}
 .salario-form .salario-btn{align-self:flex-start;padding:12px 18px}
-.salario-aviso-deficit{margin-top:8px;padding:10px 12px;border-radius:12px;background:rgba(255,159,10,.13);border:1px solid rgba(255,159,10,.4);color:#ffd60a;font-size:13px;line-height:1.45}
