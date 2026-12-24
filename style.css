@@ -219,3 +219,4 @@ input,select{min-height:44px;border-radius:12px}
 .modal-botoes .btn{flex:1;margin:0}
 .card.pago h2{color:var(--verde)}
 .btn-atualizar-icone{position:fixed;top:calc(env(safe-area-inset-top) + 14px);right:16px;z-index:60;background:var(--card2);box-shadow:0 2px 10px rgba(0,0,0,.45)}
+.icone-item{object-fit:cover;object-position:center}
