@@ -26,6 +26,7 @@ function estadoInicial() {
     valoresVariaveisPorCiclo: {}, /* { ciclo: { fixaId: valorInformado } } */
     pagosPorCiclo: {}, /* { '2026-12-22': { fixaId: true } } */
     cartoesPagosPorCiclo: {}, /* { ciclo: { cartaoId: true } } */
+    parceladosPagosPorCiclo: {}, /* { ciclo: { parceladoId: true } } */
     cartoes: [
       { id: 'amex', nome: 'SAS Amex Premium', tipo: 'credito', moeda: 'SEK', fatura: 0, vencimento: null },
       { id: 'klarna', nome: 'Klarna Crédito', tipo: 'credito', moeda: 'SEK', fatura: 0, vencimento: null },
@@ -84,6 +85,7 @@ try {
     if (!c.tipo) c.tipo = (c.id === 'swedbank' || /débito|debito/i.test(c.nome)) ? 'debito' : 'credito';
   });
   if (!estado.cartoesPagosPorCiclo) estado.cartoesPagosPorCiclo = {};
+  garantirParcelados();
   if (typeof estado.atualizadoEm !== 'number') estado.atualizadoEm = 0;
   if (!estado.config) estado.config = { url: '', senha: '' };
   if (!estado.acesso || typeof estado.acesso !== 'object' ||
@@ -276,7 +278,8 @@ function aplicarPermissoes() {
   var permitidos = { 'btn-sync': 1, 'btn-sync2': 1, 'btn-sair-config': 1,
     'btn-sair-leitura': 1, 'btn-login': 1, 'login-senha': 1 };
   document.querySelectorAll('input, select, button').forEach(function (el) {
-    var permitido = permitidos[el.id] || el.closest('#abas') || el.closest('#tela-login');
+    var permitido = permitidos[el.id] || el.closest('#abas') || el.closest('#tela-login') ||
+      el.classList.contains('btn-info') || el.closest('#modal-info');
     if (leitor && !permitido) {
       el.disabled = true;
       el.dataset.bloqueadoLeitura = '1';
@@ -606,6 +609,7 @@ function iconeItem(nome) {
   if (n.indexOf('academia') >= 0) return ICONES_ITENS.academia;
   if (n.indexOf('chatgpt') >= 0) return ICONES_ITENS.chatgpt;
   if (n.indexOf('amex') >= 0 || n.indexOf('sas') >= 0) return ICONES_ITENS.amex;
+  if (n.indexOf('notebook') >= 0 || n.indexOf('laptop') >= 0) return ICONES_ITENS.klarna;
   if (n.indexOf('klarna') >= 0) return ICONES_ITENS.klarna;
   if (n.indexOf('nubank') >= 0) return ICONES_ITENS.nubank;
   if (n.indexOf('swedbank') >= 0) return ICONES_ITENS.swedbank;
@@ -749,8 +753,45 @@ function campoNumero(rotulo, valor, aoMudar, min, max) {
 }
 
 /* ---------- Aba Cartões ---------- */
+/* Estado antigo (local, nuvem ou backup) pode não ter os campos novos. */
+function garantirParcelados() {
+  if (!Array.isArray(estado.parcelados)) estado.parcelados = [];
+  if (!estado.parceladosPagosPorCiclo || typeof estado.parceladosPagosPorCiclo !== 'object')
+    estado.parceladosPagosPorCiclo = {};
+  estado.parcelados.forEach(function (p) {
+    if (!p.id) p.id = uid();
+    if (p.nome === undefined) p.nome = 'Parcelado';
+    p.valorMes = Number(p.valorMes) || 0;
+    p.parcelaTotal = Math.max(1, Math.round(Number(p.parcelaTotal) || 1));
+    p.parcelaAtual = Math.min(p.parcelaTotal, Math.max(0, Math.round(Number(p.parcelaAtual) || 0)));
+  });
+}
+function parceladosPagosDoCiclo(chave) {
+  garantirParcelados();
+  if (!estado.parceladosPagosPorCiclo[chave]) estado.parceladosPagosPorCiclo[chave] = {};
+  return estado.parceladosPagosPorCiclo[chave];
+}
+/* parcelaAtual = parcelas já pagas. Ex.: 8/12 -> já pagou 8, faltam 4. */
+function contasParcelado(p, ciclo) {
+  var total = Math.max(1, Math.round(Number(p.parcelaTotal) || 1));
+  var atual = Math.min(total, Math.max(0, Math.round(Number(p.parcelaAtual) || 0)));
+  var valor = Number(p.valorMes) || 0;
+  var faltam = total - atual;
+  var termino = null;
+  if (faltam > 0) {
+    var d = new Date(ciclo.inicio.getFullYear(), ciclo.inicio.getMonth() + faltam, 1);
+    termino = MESES[d.getMonth()] + '/' + d.getFullYear();
+  }
+  return { total: total, atual: atual, valor: valor, faltam: faltam,
+    pct: Math.round(atual / total * 100),
+    jaPagou: atual * valor, faltaValor: faltam * valor,
+    ativo: faltam > 0, termino: termino };
+}
 function totalParcelados() {
-  return estado.parcelados.reduce(function (s, p) { return s + (Number(p.valorMes) || 0); }, 0);
+  garantirParcelados();
+  return estado.parcelados.reduce(function (s, p) {
+    return s + (p.parcelaAtual < p.parcelaTotal ? (Number(p.valorMes) || 0) : 0);
+  }, 0);
 }
 
 function comprasDoCiclo(cartaoId, ciclo) {
@@ -852,41 +893,6 @@ function renderCartoes() {
     }
     wrap.appendChild(card);
   });
-
-  /* Parcelados Klarna */
-  var lista = document.getElementById('lista-parcelados');
-  lista.innerHTML = '';
-  estado.parcelados.forEach(function (p) {
-    var li = document.createElement('li');
-    var corpo = document.createElement('div');
-    corpo.className = 'item-corpo';
-    var nome = document.createElement('div');
-    nome.className = 'nome'; nome.textContent = p.nome;
-    var sub = document.createElement('div');
-    sub.className = 'sub';
-    sub.textContent = 'Parcela ' + p.parcelaAtual + '/' + p.parcelaTotal + ' · ' + fmtValor(p.valorMes, 'SEK') + '/mês';
-    corpo.appendChild(nome); corpo.appendChild(sub);
-
-    var campos = document.createElement('div');
-    campos.className = 'campos';
-    campos.appendChild(campoNumero('Valor/mês (kr)', p.valorMes, function (v) { p.valorMes = v; salvar(); renderCartoes(); }));
-    campos.appendChild(campoNumero('Parcela atual', p.parcelaAtual, function (v) { p.parcelaAtual = Math.max(0, Math.round(v)); salvar(); renderCartoes(); }, 0, 99));
-    campos.appendChild(campoNumero('Total parcelas', p.parcelaTotal, function (v) { p.parcelaTotal = Math.max(1, Math.round(v)); salvar(); renderCartoes(); }, 1, 99));
-    corpo.appendChild(campos);
-
-    var remover = document.createElement('button');
-    remover.className = 'remover'; remover.textContent = '×';
-    remover.setAttribute('aria-label', 'Remover ' + p.nome);
-    remover.addEventListener('click', function () {
-      if (!podeEditar()) return;
-      if (!confirm('Remover o parcelado "' + p.nome + '"?')) return;
-      estado.parcelados = estado.parcelados.filter(function (x) { return x.id !== p.id; });
-      salvar(); renderCartoes();
-    });
-    li.appendChild(corpo); li.appendChild(remover);
-    lista.appendChild(li);
-  });
-  document.getElementById('parcelados-total').textContent = fmtValor(totalParcelados(), 'SEK');
 
   /* Select de cartão da compra manual */
   var select = document.getElementById('compra-cartao');
@@ -997,6 +1003,7 @@ function aplicarEstadoNuvem(novo, atualizadoEm) {
   estado.config = configLocal;
   estado.atualizadoEm = atualizadoEm || novo.atualizadoEm || 0;
   if (!estado.cartoesPagosPorCiclo) estado.cartoesPagosPorCiclo = {};
+  garantirParcelados();
   if (!estado.valoresVariaveisPorCiclo) estado.valoresVariaveisPorCiclo = {};
   if (!estado.compras) estado.compras = [];
   if (!estado.acesso || typeof estado.acesso !== 'object' ||
@@ -1128,8 +1135,9 @@ document.getElementById('btn-add-parcelado').addEventListener('click', function 
   if (!podeEditar()) return;
   var nome = prompt('Nome do parcelado (ex.: TV, celular):');
   if (!nome || !nome.trim()) return;
-  estado.parcelados.push({ id: uid(), nome: nome.trim(), valorMes: 0, parcelaAtual: 1, parcelaTotal: 12 });
-  salvar(); renderCartoes();
+  garantirParcelados();
+  estado.parcelados.push({ id: uid(), nome: nome.trim(), valorMes: 0, parcelaAtual: 0, parcelaTotal: 12 });
+  salvar(); renderParcelados(); renderCartoes();
 });
 
 document.getElementById('btn-add-compra').addEventListener('click', function () {
@@ -1210,6 +1218,7 @@ document.getElementById('importar-arquivo').addEventListener('change', function 
       (!estado.acesso.editorHash && !estado.acesso.leitorHash)) estado.acesso = null;
       if (typeof estado.atualizadoEm !== 'number') estado.atualizadoEm = 0;
       if (!estado.cartoesPagosPorCiclo) estado.cartoesPagosPorCiclo = {};
+      garantirParcelados();
       if (!estado.valoresVariaveisPorCiclo) estado.valoresVariaveisPorCiclo = {};
       (estado.compras || []).forEach(function (c) {
         if (c.setor === undefined) c.setor = null;
@@ -1385,6 +1394,157 @@ function renderGraficoSetores(doCiclo) {
   });
 }
 
+
+/* ---------- Aba Parcelados ---------- */
+function campoTexto(rotulo, valor, aoMudar) {
+  var label = document.createElement('label');
+  label.textContent = rotulo;
+  var input = document.createElement('input');
+  input.type = 'text';
+  input.value = valor || '';
+  input.disabled = !podeEditar();
+  input.addEventListener('change', function () {
+    if (!podeEditar()) return;
+    var v = input.value.trim();
+    if (v) aoMudar(v); else input.value = valor || '';
+  });
+  label.appendChild(input);
+  return label;
+}
+
+function renderParcelados() {
+  garantirParcelados();
+  var ciclo = cicloAtual();
+  var pagos = parceladosPagosDoCiclo(ciclo.chave);
+  var wrap = document.getElementById('lista-parcelados');
+  wrap.innerHTML = '';
+
+  var ativos = 0, totalRestante = 0, tickados = 0, proximo = null;
+  estado.parcelados.forEach(function (p) {
+    var c = contasParcelado(p, ciclo);
+    if (!c.ativo) return;
+    ativos++;
+    totalRestante += c.faltaValor;
+    if (pagos[p.id]) tickados++;
+    if (!proximo || c.faltam < proximo.contas.faltam)
+      proximo = { nome: p.nome, contas: c };
+  });
+  document.getElementById('parcelados-total-mes').textContent = fmtValor(totalParcelados(), 'SEK');
+  document.getElementById('parcelados-total-restante').textContent = fmtValor(totalRestante, 'SEK');
+  document.getElementById('parcelados-ativos').textContent = String(ativos);
+  document.getElementById('parcelados-proximo').textContent = proximo
+    ? proximo.nome + ' · ' + proximo.contas.termino : '—';
+  document.getElementById('parcelados-ciclo-status').textContent = ativos
+    ? tickados + ' de ' + ativos + ' pagas ✓' : '—';
+
+  if (estado.parcelados.length === 0) {
+    var vazio = document.createElement('div');
+    vazio.className = 'card vazio';
+    vazio.textContent = 'Nenhum parcelado por aqui.';
+    wrap.appendChild(vazio);
+  }
+
+  /* Ativos primeiro (quem termina antes, primeiro); quitados por último. */
+  var ordenados = estado.parcelados.slice().sort(function (a, b) {
+    var ca = contasParcelado(a, ciclo), cb = contasParcelado(b, ciclo);
+    if (ca.ativo !== cb.ativo) return ca.ativo ? -1 : 1;
+    return ca.faltam - cb.faltam;
+  });
+
+  ordenados.forEach(function (p) {
+    var c = contasParcelado(p, ciclo);
+    var pagoCiclo = !!pagos[p.id];
+    var card = document.createElement('div');
+    card.className = 'card parcelado-card' + (c.ativo ? '' : ' quitado') + (pagoCiclo ? ' pago' : '');
+
+    var cab = document.createElement('div');
+    cab.className = 'cartao-cab';
+    var tick = document.createElement('button');
+    tick.className = 'tick' + (pagoCiclo ? ' marcado' : '');
+    tick.textContent = pagoCiclo ? '✓' : '';
+    tick.disabled = !c.ativo || !podeEditar();
+    tick.setAttribute('aria-label', pagoCiclo
+      ? 'Desmarcar parcela deste ciclo de ' + p.nome
+      : 'Marcar parcela deste ciclo de ' + p.nome + ' como paga');
+    tick.addEventListener('click', function () {
+      if (!c.ativo || !podeEditar()) return;
+      if (pagos[p.id]) delete pagos[p.id]; else pagos[p.id] = true;
+      salvar(); renderParcelados();
+    });
+    cab.appendChild(tick);
+    var icone = imgIcone(p.nome, 'icone-item') || imgIcone('Klarna', 'icone-item');
+    if (icone) cab.appendChild(icone);
+    var h = document.createElement('h2'); h.textContent = p.nome;
+    cab.appendChild(h);
+    var valorMes = document.createElement('span'); valorMes.className = 'moeda';
+    valorMes.textContent = fmtValor(c.valor, 'SEK') + '/mês';
+    cab.appendChild(valorMes);
+    card.appendChild(cab);
+
+    var barra = document.createElement('div');
+    barra.className = 'barra';
+    var preenchido = document.createElement('div');
+    preenchido.style.width = c.pct + '%';
+    barra.appendChild(preenchido);
+    card.appendChild(barra);
+
+    var detalhes = document.createElement('div');
+    detalhes.className = 'parcelado-detalhes';
+    function detalhe(rotulo, valor, classe) {
+      var d = document.createElement('div');
+      d.className = 'parcelado-detalhe';
+      var r = document.createElement('span'); r.textContent = rotulo;
+      var v = document.createElement('strong'); v.textContent = valor;
+      if (classe) v.className = classe;
+      d.appendChild(r); d.appendChild(v);
+      detalhes.appendChild(d);
+    }
+    detalhe('Parcela', c.atual + '/' + c.total + ' · ' + c.pct + '% pago');
+    detalhe('Já pagou', fmtValor(c.jaPagou, 'SEK'), 'verde');
+    detalhe('Ainda falta', c.ativo
+      ? c.faltam + '× ' + fmtValor(c.valor, 'SEK') + ' = ' + fmtValor(c.faltaValor, 'SEK')
+      : fmtValor(0, 'SEK'), c.ativo ? 'amarelo' : 'verde');
+    detalhe('Término previsto', c.ativo ? c.termino : 'quitado 🎉');
+    detalhe('Neste ciclo', !c.ativo ? '—' : pagoCiclo ? 'parcela paga ✓' : 'parcela a pagar',
+      pagoCiclo ? 'verde' : 'amarelo');
+    detalhe('Valor total', fmtValor(c.total * c.valor, 'SEK'));
+    card.appendChild(detalhes);
+
+    var campos = document.createElement('div');
+    campos.className = 'campos';
+    campos.appendChild(campoTexto('Nome', p.nome, function (v) {
+      p.nome = v; salvar(); renderParcelados();
+    }));
+    campos.appendChild(campoNumero('Valor/mês (kr)', p.valorMes, function (v) {
+      p.valorMes = Math.max(0, v); salvar(); renderParcelados(); renderCartoes();
+    }));
+    campos.appendChild(campoNumero('Parcela atual', p.parcelaAtual, function (v) {
+      p.parcelaAtual = Math.min(p.parcelaTotal, Math.max(0, Math.round(v)));
+      salvar(); renderParcelados(); renderCartoes();
+    }, 0, 99));
+    campos.appendChild(campoNumero('Total parcelas', p.parcelaTotal, function (v) {
+      p.parcelaTotal = Math.max(1, Math.round(v));
+      if (p.parcelaAtual > p.parcelaTotal) p.parcelaAtual = p.parcelaTotal;
+      salvar(); renderParcelados(); renderCartoes();
+    }, 1, 99));
+    card.appendChild(campos);
+
+    var remover = document.createElement('button');
+    remover.className = 'btn secundario so-editor';
+    remover.textContent = 'Remover parcelado';
+    remover.addEventListener('click', function () {
+      if (!podeEditar()) return;
+      if (!confirm('Remover o parcelado "' + p.nome + '"?')) return;
+      estado.parcelados = estado.parcelados.filter(function (x) { return x.id !== p.id; });
+      delete pagos[p.id];
+      salvar(); renderParcelados(); renderCartoes();
+    });
+    card.appendChild(remover);
+    wrap.appendChild(card);
+  });
+  aplicarPermissoes();
+}
+
 var ICONES_POUPANCA = {
   pc: 'data:image/webp;base64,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',
   emergencia: 'data:image/webp;base64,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'
@@ -1455,7 +1615,7 @@ function renderPoupancas() {
 
 function renderTudo() {
   renderTopo();
-  renderFixas(); renderCompras(); renderPoupancas();
+  renderFixas(); renderCompras(); renderParcelados(); renderPoupancas();
   renderCartoes();
   document.getElementById('cfg-url').value = estado.config.url || '';
   document.getElementById('cfg-senha').value = estado.config.senha || '';

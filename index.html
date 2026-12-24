@@ -67,13 +67,6 @@
     </div>
     <div id="lista-cartoes"></div>
 
-    <div class="card">
-      <h2>Parcelados Klarna</h2>
-      <ul id="lista-parcelados" class="lista"></ul>
-      <div class="resumo-linha"><span>Total mensal dos parcelados</span><strong id="parcelados-total">0 kr</strong></div>
-      <button id="btn-add-parcelado" class="btn secundario so-editor">+ Adicionar parcelado</button>
-    </div>
-
     <div class="card so-editor">
       <h2>Adicionar compra manual</h2>
       <label>Loja<input id="compra-loja" type="text" placeholder="Ex.: ICA" autocomplete="off"></label>
@@ -106,6 +99,20 @@
     </div>
     <div class="card"><h2>Crédito</h2><ul id="lista-compras-credito" class="lista"></ul></div>
     <div class="card"><h2>Débito</h2><ul id="lista-compras-debito" class="lista"></ul></div>
+  </section>
+
+  <!-- ABA PARCELADOS -->
+  <section id="aba-parcelados" class="aba">
+    <div class="card resumo">
+      <div class="resumo-linha"><span>Total por mês</span><strong id="parcelados-total-mes">0 kr</strong></div>
+      <div class="resumo-linha"><span>Total que ainda falta</span><strong id="parcelados-total-restante" class="amarelo">0 kr</strong></div>
+      <div class="resumo-linha"><span>Parcelados ativos</span><strong id="parcelados-ativos">0</strong></div>
+      <div class="resumo-linha"><span>Próximo a terminar</span><strong id="parcelados-proximo">—</strong></div>
+      <div class="resumo-linha"><span>Parcelas deste ciclo</span><strong id="parcelados-ciclo-status">—</strong></div>
+      <button type="button" class="btn-info" aria-label="Informações" data-info="Parcela atual = quantas parcelas já foram pagas. Ex.: Notebook 8/12 quer dizer que 8 já foram pagas e faltam 4. O tick marca só a parcela deste ciclo como paga — ele não muda o número da parcela atual, que você ajusta nos campos do card. O total por mês daqui é o mesmo da linha Parcelados (mês) no card do Klarna, na aba Cartões; não some os dois.">i</button>
+    </div>
+    <div id="lista-parcelados"></div>
+    <button id="btn-add-parcelado" class="btn secundario so-editor">+ Adicionar parcelado</button>
   </section>
 
   <!-- ABA POUPANÇAS -->
@@ -187,6 +194,7 @@
   <button data-aba="fixas" class="ativa">Fixas</button>
   <button data-aba="cartoes">Cartões</button>
   <button data-aba="compras">Compras</button>
+  <button data-aba="parcelados">Parcelados</button>
   <button data-aba="poupancas">Poupanças</button>
   <button data-aba="config">Config</button>
 </nav>

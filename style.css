@@ -167,3 +167,10 @@ input,select{min-height:44px;border-radius:12px}
 .icone-item{width:44px;height:44px;border-radius:12px;object-fit:cover;flex:none}
 
 .btn-info{width:22px;height:22px;border-radius:50%;border:1px solid var(--borda);background:var(--card2);color:var(--muted);font-style:italic;font-weight:700;font-size:13px;cursor:pointer;flex:none}
+
+/* Aba Parcelados */
+#abas button{font-size:13px; padding-left:2px; padding-right:2px}
+.parcelado-card.quitado{opacity:.55}
+.parcelado-detalhes{display:grid; grid-template-columns:1fr 1fr; gap:10px 14px; margin-top:4px}
+.parcelado-detalhe span{display:block; color:var(--muted); font-size:12px; margin-bottom:2px}
+.parcelado-detalhe strong{font-size:15px}
