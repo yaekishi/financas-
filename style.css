@@ -236,3 +236,12 @@ input,select{min-height:44px;border-radius:12px}
   border-radius:99px;padding:8px 14px;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer}
 .btn-parcelados-discreto:active{transform:scale(.96)}
 .resumo-linha strong{white-space:nowrap}
+
+/* Nome do cartão é botão pros detalhes das compras */
+.cartao-nome-btn{display:flex;align-items:center;gap:12px;flex:1;min-width:0;background:none;border:none;
+  color:inherit;font-family:inherit;text-align:left;cursor:pointer;padding:0}
+.cartao-nome-btn h2{flex:none;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cartao-nome-seta{color:var(--muted);font-size:22px;line-height:1;flex:none}
+.cartao-nome-btn:active{opacity:.7}
+#lista-compras-cartao{margin-top:10px}
+#lista-compras-cartao li strong{white-space:nowrap}

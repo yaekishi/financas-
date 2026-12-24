@@ -571,7 +571,8 @@ function aplicarPermissoes() {
     'btn-sair-leitura': 1, 'btn-login': 1, 'login-senha': 1 };
   document.querySelectorAll('input, select, button').forEach(function (el) {
     var permitido = permitidos[el.id] || el.closest('#abas') || el.closest('#tela-login') ||
-      el.classList.contains('btn-info') || el.closest('#modal-info');
+      el.classList.contains('btn-info') || el.closest('#modal-info') ||
+      el.classList.contains('cartao-nome-btn') || el.closest('#modal-cartao-detalhes');
     if (leitor && !permitido) {
       el.disabled = true;
       el.dataset.bloqueadoLeitura = '1';
@@ -1185,6 +1186,53 @@ function comprasDoCiclo(cartaoId, ciclo) {
   }).sort(function (a, b) { return new Date(b.data) - new Date(a.data); });
 }
 
+/* Detalhes das compras de um cartão (toque no nome/ícone do card).
+   Hoje pode haver só o total importado da planilha antiga; quando o
+   Wallet/Apple Pay alimentar, as compras detalhadas aparecem aqui.
+   Somente leitura também abre: é só visualização. */
+function abrirDetalhesCartao(cartao) {
+  var ciclo = cicloAtual();
+  var compras = comprasDoCiclo(cartao.id, ciclo);
+  var reais = compras.filter(function (c) { return !ehHistorico(c); });
+  var totalCompras = compras.reduce(function (soma, c) { return soma + (Number(c.valor) || 0); }, 0);
+  document.getElementById('modal-cartao-titulo').textContent = cartao.nome;
+  var resumo = document.getElementById('modal-cartao-resumo');
+  resumo.innerHTML =
+    '<div class="resumo-linha"><span>Fatura atual</span><strong></strong></div>' +
+    '<div class="resumo-linha"><span>Compras neste ciclo</span><strong></strong></div>';
+  var valores = resumo.querySelectorAll('strong');
+  valores[0].textContent = fmtValor(cartao.fatura, cartao.moeda);
+  valores[1].textContent = fmtValor(totalCompras, cartao.moeda);
+  var vazio = document.getElementById('modal-cartao-vazio');
+  if (!reais.length) {
+    vazio.textContent = 'Ainda sem compras detalhadas — quando o Apple Pay registrar, elas aparecem aqui.' +
+      (compras.length ? ' Por enquanto só o total importado da planilha antiga, abaixo.' : '');
+    vazio.style.display = '';
+  } else {
+    vazio.style.display = 'none';
+  }
+  var ul = document.getElementById('lista-compras-cartao');
+  ul.innerHTML = '';
+  compras.forEach(function (c) {
+    var li = document.createElement('li');
+    var d = new Date(c.data);
+    li.innerHTML = '<div class="item-corpo"><div class="nome"></div><div class="sub"></div></div><strong></strong>';
+    li.querySelector('.nome').textContent = c.loja || 'Compra';
+    var partes = [];
+    if (ehHistorico(c)) partes.push('Importado da planilha antiga');
+    if (c.titular) partes.push(c.titular);
+    partes.push(d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }));
+    if (c.origem === 'applepay') partes.push('Apple Pay');
+    if (c.setor) partes.push(c.setor);
+    if (c.descricao) partes.push('“' + c.descricao + '”');
+    li.querySelector('.sub').textContent = partes.join(' · ');
+    li.querySelector('strong').textContent = fmtValor(c.valor, c.moeda || cartao.moeda);
+    ul.appendChild(li);
+  });
+  var modal = document.getElementById('modal-cartao-detalhes');
+  modal.style.display = ''; modal.classList.add('aberto');
+}
+
 function renderCartoes() {
   var ciclo = cicloAtual();
   var pagosCartao = cartoesPagosDoCiclo(ciclo.chave);
@@ -1208,9 +1256,21 @@ function renderCartoes() {
     var h = document.createElement('h2'); h.textContent = cartao.nome;
     var moeda = document.createElement('span'); moeda.className = 'moeda';
     moeda.textContent = cartao.moeda + (pagoCartao ? ' · pago ✓' : ' · a pagar');
+    /* Nome (e ícone) é botão: leva aos detalhes das compras do cartão */
+    var btnNome = document.createElement('button');
+    btnNome.type = 'button';
+    btnNome.className = 'cartao-nome-btn';
+    btnNome.title = 'Ver compras de ' + cartao.nome;
+    btnNome.setAttribute('aria-label', 'Ver compras de ' + cartao.nome);
     var iconeC = imgIcone(cartao.nome, 'icone-item');
-    if (iconeC) cab.appendChild(iconeC);
-    cab.appendChild(h); cab.appendChild(moeda);
+    if (iconeC) btnNome.appendChild(iconeC);
+    btnNome.appendChild(h);
+    var seta = document.createElement('span');
+    seta.className = 'cartao-nome-seta'; seta.textContent = '›';
+    seta.setAttribute('aria-hidden', 'true');
+    btnNome.appendChild(seta);
+    btnNome.addEventListener('click', function () { abrirDetalhesCartao(cartao); });
+    cab.appendChild(btnNome); cab.appendChild(moeda);
     card.appendChild(cab);
     /* Fatura em destaque: é a informação principal do card */
     var linhaFatura = document.createElement('div');
@@ -2090,6 +2150,19 @@ document.querySelectorAll('[data-detalhes]').forEach(function (btn) {
   function fechar() { modal.style.display = 'none'; modal.classList.remove('aberto'); }
   modal.addEventListener('click', function (ev) {
     if (ev.target === modal || ev.target.closest('[data-fechar="modal-detalhes"]')) fechar();
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && modal.classList.contains('aberto')) fechar();
+  });
+})();
+
+
+/* Popup de detalhes do cartão: fecha no fundo, no ✕ e no Esc. */
+(function () {
+  var modal = document.getElementById('modal-cartao-detalhes');
+  function fechar() { modal.style.display = 'none'; modal.classList.remove('aberto'); }
+  modal.addEventListener('click', function (ev) {
+    if (ev.target === modal || ev.target.closest('[data-fechar="modal-cartao-detalhes"]')) fechar();
   });
   document.addEventListener('keydown', function (ev) {
     if (ev.key === 'Escape' && modal.classList.contains('aberto')) fechar();
