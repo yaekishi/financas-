@@ -25,10 +25,10 @@ function estadoInicial() {
     valoresVariaveisPorCiclo: {}, /* { ciclo: { fixaId: valorInformado } } */
     pagosPorCiclo: {}, /* { '2026-12-22': { fixaId: true } } */
     cartoes: [
-      { id: 'amex', nome: 'SAS Amex Premium', moeda: 'SEK', fatura: 0, vencimento: null },
-      { id: 'klarna', nome: 'Klarna Crédito', moeda: 'SEK', fatura: 0, vencimento: null },
-      { id: 'nubank', nome: 'Nubank', moeda: 'BRL', fatura: 0, vencimento: null },
-      { id: 'swedbank', nome: 'Swedbank débito', moeda: 'SEK', fatura: 0, vencimento: null }
+      { id: 'amex', nome: 'SAS Amex Premium', tipo: 'credito', moeda: 'SEK', fatura: 0, vencimento: null },
+      { id: 'klarna', nome: 'Klarna Crédito', tipo: 'credito', moeda: 'SEK', fatura: 0, vencimento: null },
+      { id: 'nubank', nome: 'Nubank', tipo: 'credito', moeda: 'BRL', fatura: 0, vencimento: null },
+      { id: 'swedbank', nome: 'Swedbank débito', tipo: 'debito', moeda: 'SEK', fatura: 0, vencimento: null }
     ],
     parcelados: [
       { id: uid(), nome: 'Notebook', valorMes: 0, parcelaAtual: 0, parcelaTotal: 12 }
@@ -64,6 +64,9 @@ try {
     }
   });
   estado.fixas = novas;
+  estado.cartoes.forEach(function (c) {
+    if (!c.tipo) c.tipo = (c.id === 'swedbank' || /débito|debito/i.test(c.nome)) ? 'debito' : 'credito';
+  });
 })();
 
 function salvar() {
@@ -537,9 +540,48 @@ document.querySelectorAll('#abas button').forEach(function (btn) {
   });
 });
 
+function tipoDoCartao(id) {
+  var c = estado.cartoes.filter(function (x) { return x.id === id; })[0];
+  return c ? (c.tipo || 'credito') : 'credito';
+}
+function nomeDoCartao(id) {
+  var c = estado.cartoes.filter(function (x) { return x.id === id; })[0];
+  return c ? c.nome : id;
+}
+function renderCompras() {
+  var ciclo = cicloAtual();
+  var doCiclo = estado.compras.filter(function (c) {
+    var d = new Date(c.data); return d >= ciclo.inicio && d < ciclo.proximo;
+  }).sort(function (a, b) { return new Date(b.data) - new Date(a.data); });
+  var tot = { credito: 0, debito: 0, brl: 0 };
+  doCiclo.forEach(function (c) {
+    if (c.moeda === 'BRL') tot.brl += Number(c.valor) || 0;
+    else tot[tipoDoCartao(c.cartaoId)] += Number(c.valor) || 0;
+  });
+  document.getElementById('compras-credito').textContent = fmtValor(tot.credito, 'SEK');
+  document.getElementById('compras-debito').textContent = fmtValor(tot.debito, 'SEK');
+  document.getElementById('compras-brl').textContent = fmtValor(tot.brl, 'BRL');
+  [['credito', 'lista-compras-credito'], ['debito', 'lista-compras-debito']].forEach(function (par) {
+    var ul = document.getElementById(par[1]); ul.innerHTML = '';
+    var itens = doCiclo.filter(function (c) { return tipoDoCartao(c.cartaoId) === par[0]; });
+    if (!itens.length) { ul.innerHTML = '<li class="muted">Nenhuma compra neste ciclo.</li>'; return; }
+    itens.forEach(function (c) {
+      var li = document.createElement('li');
+      var d = new Date(c.data);
+      li.innerHTML = '<div class="item-corpo"><div class="nome"></div><div class="sub"></div></div><strong></strong>';
+      li.querySelector('.nome').textContent = c.loja || 'Compra';
+      li.querySelector('.sub').textContent = nomeDoCartao(c.cartaoId) + ' · ' +
+        d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) +
+        (c.origem === 'applepay' ? ' · Apple Pay' : '');
+      li.querySelector('strong').textContent = fmtValor(c.valor, c.moeda || 'SEK');
+      ul.appendChild(li);
+    });
+  });
+}
+
 function renderTudo() {
   renderTopo();
-  renderFixas();
+  renderFixas(); renderCompras();
   renderCartoes();
   document.getElementById('cfg-url').value = estado.config.url || '';
   document.getElementById('cfg-senha').value = estado.config.senha || '';
@@ -550,3 +592,7 @@ renderTudo();
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(function () { /* offline opcional */ });
 }
+
+document.getElementById('btn-sync2').addEventListener('click', function () { sincronizar(); });
+/* Sincroniza sozinho ao abrir, se a Config já estiver preenchida. */
+if (estado.config.url && estado.config.senha) setTimeout(sincronizar, 800);

@@ -1,6 +1,6 @@
 'use strict';
 /* Cache offline do app. Ao publicar uma versão nova, aumente o número da versão. */
-var CACHE = 'financas-novo-v3';
+var CACHE = 'financas-novo-v4';
 var ARQUIVOS = [
   './',
   'index.html',

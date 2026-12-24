@@ -53,6 +53,20 @@
     </div>
   </section>
 
+  <!-- ABA COMPRAS -->
+  <section id="aba-compras" class="aba">
+    <div class="card resumo">
+      <div class="resumo-linha"><span>Crédito no ciclo</span><strong id="compras-credito">0 kr</strong></div>
+      <div class="resumo-linha"><span>Débito no ciclo</span><strong id="compras-debito">0 kr</strong></div>
+      <div class="resumo-linha"><span>Nubank (R$)</span><strong id="compras-brl">R$ 0</strong></div>
+      <p class="muted">O app identifica sozinho: Amex, Klarna Crédito e Nubank são crédito; Swedbank é débito. Compras do Apple Pay entram ao sincronizar (automático ao abrir, se a Config estiver preenchida).</p>
+      <button id="btn-sync2" class="btn primario">Sincronizar agora</button>
+      <p id="sync-status2" class="muted"></p>
+    </div>
+    <div class="card"><h2>Crédito</h2><ul id="lista-compras-credito" class="lista"></ul></div>
+    <div class="card"><h2>Débito</h2><ul id="lista-compras-debito" class="lista"></ul></div>
+  </section>
+
   <!-- ABA CONFIG -->
   <section id="aba-config" class="aba">
     <div class="card">
@@ -76,6 +90,7 @@
 <nav id="abas">
   <button data-aba="fixas" class="ativa">Fixas</button>
   <button data-aba="cartoes">Cartões</button>
+  <button data-aba="compras">Compras</button>
   <button data-aba="config">Config</button>
 </nav>
 
