@@ -414,7 +414,7 @@ function renderCartoes() {
 function mapearCartao(nomeBruto) {
   var n = String(nomeBruto || '').toLowerCase();
   if (n.indexOf('amex') >= 0 || n.indexOf('american') >= 0 || n.indexOf('sas') >= 0) return 'amex';
-  if (n.indexOf('klarna') >= 0) return 'klarna';
+  if (n.indexOf('klarna') >= 0) return /débito|debito|debit/.test(n) ? null : 'klarna';
   if (n.indexOf('nubank') >= 0) return 'nubank';
   if (n.indexOf('swedbank') >= 0 || n.indexOf('bankkort') >= 0) return 'swedbank';
   return null;
@@ -449,7 +449,7 @@ function sincronizar() {
       existentes[c.id] = true;
       novas++;
     });
-    salvar(); renderCartoes();
+    salvar(); renderCartoes(); renderCompras();
     status.textContent = novas === 0
       ? 'Tudo já estava sincronizado (' + dados.compras.length + ' compras no script).'
       : novas + (novas === 1 ? ' compra nova importada.' : ' compras novas importadas.');
