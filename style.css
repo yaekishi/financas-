@@ -272,7 +272,7 @@ input,select{min-height:44px;border-radius:12px}
 #selo-leitura{display:flex;align-items:center;gap:8px;flex:none}
 #ciclo-info{margin-top:8px;line-height:1.4}
 .ciclo-titulo{color:var(--texto);font-size:19px;font-weight:700;letter-spacing:-.2px}
-.ciclo-datas{color:var(--muted);font-size:14px;margin-top:2px;white-space:nowrap}
+.ciclo-datas{color:var(--muted);font-size:14px;margin-top:2px;white-space:normal;overflow-wrap:break-word}
 .ciclo-datas strong{color:var(--texto)}
 #heartbeat-topo{margin-top:8px;font-size:12.5px}
 .resumo-fixas{padding:18px 16px 14px}
@@ -663,11 +663,17 @@ body.somente-leitura .poup-remover{display:none !important}
 body.somente-leitura .fernanda-percentuais{display:none !important}
 .fernanda-hist-linha span{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 
-/* Navegação de ciclos (‹ › + Hoje) */
-.ciclo-nav{display:flex;align-items:center;gap:8px;margin-top:8px}
-.ciclo-nav #ciclo-info{flex:1;min-width:0;margin-top:0}
-.ciclo-nav-btn{flex:none;width:38px;height:38px;border-radius:50%;font-size:22px;line-height:1;
+/* Navegação de ciclos (‹ › + Hoje): linha própria, em fluxo normal.
+   Nada absolute sobre texto: título/datas ocupam a linha deles, as
+   setas têm espaço reservado nas pontas e o Hoje fica no centro. */
+#ciclo-info{min-width:0}
+.ciclo-titulo{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ciclo-nav{position:static;display:flex;align-items:center;justify-content:space-between;
+  gap:12px;margin-top:10px;width:100%}
+.ciclo-nav-centro{flex:1;min-width:0;display:flex;justify-content:center}
+.ciclo-nav-btn{position:static;flex:none;width:44px;height:44px;border-radius:50%;font-size:24px;line-height:1;
   background:var(--card2);border:1px solid var(--borda);color:var(--texto);cursor:pointer;font-family:inherit}
 .ciclo-nav-btn:active{opacity:.7}
-.ciclo-nav-btn.ciclo-hoje{width:auto;border-radius:99px;padding:0 14px;font-size:14px;font-weight:700}
+.ciclo-nav-btn.ciclo-hoje{width:auto;height:38px;border-radius:99px;padding:0 18px;font-size:14px;font-weight:700}
+.versao-app{text-align:center;margin:2px 0 10px}
 .ciclo-aviso{color:var(--amarelo);font-size:13px;margin-top:2px;white-space:normal}

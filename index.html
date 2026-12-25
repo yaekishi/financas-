@@ -51,11 +51,11 @@
       <button id="btn-sair-leitura" class="sair-discreto">Sair</button>
     </div>
   </div>
+  <div id="ciclo-info"></div>
   <div class="ciclo-nav">
     <button type="button" id="btn-ciclo-anterior" class="ciclo-nav-btn" aria-label="Ciclo anterior">‹</button>
-    <div id="ciclo-info"></div>
+    <span class="ciclo-nav-centro"><button type="button" id="btn-ciclo-hoje" class="ciclo-nav-btn ciclo-hoje" style="display:none">Hoje</button></span>
     <button type="button" id="btn-ciclo-proximo" class="ciclo-nav-btn" aria-label="Próximo ciclo">›</button>
-    <button type="button" id="btn-ciclo-hoje" class="ciclo-nav-btn ciclo-hoje" style="display:none">Hoje</button>
   </div>
   <div id="heartbeat-topo" class="heartbeat sem-url" title="Conexão com a planilha">
     <span class="heartbeat-bolinha"></span><span id="heartbeat-topo-txt">URL não configurada</span>
@@ -287,6 +287,7 @@
   <!-- ABA CONFIG -->
   <section id="aba-config" class="aba">
     <button id="btn-atualizar-config" class="btn" style="margin-top:0">🔄 Atualizar o app</button>
+    <p class="muted versao-app" id="versao-app">Versão v68</p>
     <div class="card">
       <h2>Conexão com a planilha</h2>
       <p class="muted" id="conexao-resumo">URL não configurada</p>

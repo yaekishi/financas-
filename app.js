@@ -16,6 +16,8 @@ function garantirAutomacoes(e) {
   if (!e.salarioPorCiclo || typeof e.salarioPorCiclo !== 'object' || Array.isArray(e.salarioPorCiclo)) e.salarioPorCiclo = {};
   if (!e.transferenciaFernandaPorCiclo || typeof e.transferenciaFernandaPorCiclo !== 'object' || Array.isArray(e.transferenciaFernandaPorCiclo)) e.transferenciaFernandaPorCiclo = {};
   if (!e.transferenciaFernandaPagaPorCiclo || typeof e.transferenciaFernandaPagaPorCiclo !== 'object' || Array.isArray(e.transferenciaFernandaPagaPorCiclo)) e.transferenciaFernandaPagaPorCiclo = {};
+  if (!e.fixasValoresPorCiclo || typeof e.fixasValoresPorCiclo !== 'object' || Array.isArray(e.fixasValoresPorCiclo)) e.fixasValoresPorCiclo = {};
+  if (!e.cartoesValoresPorCiclo || typeof e.cartoesValoresPorCiclo !== 'object' || Array.isArray(e.cartoesValoresPorCiclo)) e.cartoesValoresPorCiclo = {};
   /* Saldo acumulado removido: campos antigos são ignorados/limpos. */
   delete e.saldoInicial; delete e.saldoInicialCiclo; delete e.saldoAtualPendente;
   (e.poupancas || []).forEach(function (p) {
@@ -38,6 +40,8 @@ function estadoInicial() {
         variavel: !!f.variavel, frequencia: f.frequencia || 'mensal', mesAncora: f.mesAncora };
     }),
     valoresVariaveisPorCiclo: {}, /* { ciclo: { fixaId: valorInformado } } */
+    fixasValoresPorCiclo: {}, /* { ciclo: { fixaId: valor } } independente por ciclo */
+    cartoesValoresPorCiclo: {}, /* { ciclo: { cartaoId: fatura } } independente por ciclo */
     pagosPorCiclo: {}, /* { '2026-12-22': { fixaId: true } } */
     cartoesPagosPorCiclo: {}, /* { ciclo: { cartaoId: true } } */
     parceladosPagosPorCiclo: {}, /* { ciclo: { parceladoId: true } } */
@@ -193,8 +197,17 @@ function faturaEstimadaCartao(cartao, ciclo) {
     .filter(function (c) { return !ehHistorico(c); })
     .reduce(function (soma, c) { return soma + (Number(c.valor) || 0); }, 0);
 }
+/* Fatura independente por ciclo: valor gravado naquele ciclo manda;
+   sem valor próprio, o global do cartão é só a referência inicial
+   (projeção). Editar grava só no ciclo visualizado. */
+function faturaNoCiclo(cartao, ciclo) {
+  garantirAutomacoes(estado);
+  var doCiclo = estado.cartoesValoresPorCiclo[ciclo.chave] || {};
+  return doCiclo[cartao.id] !== undefined
+    ? (Number(doCiclo[cartao.id]) || 0) : (Number(cartao.fatura) || 0);
+}
 function faturaEfetivaCartao(cartao, ciclo) {
-  var digitada = Number(cartao.fatura) || 0;
+  var digitada = faturaNoCiclo(cartao, ciclo);
   var estimada = faturaEstimadaCartao(cartao, ciclo);
   var usaEstimada = digitada === 0 && estimada > 0;
   return { valor: usaEstimada ? estimada : digitada, digitada: digitada,
@@ -248,6 +261,8 @@ function estadoValido(e) {
 function normalizarEstado(e) {
   garantirAutomacoes(e);
   if (!e.valoresVariaveisPorCiclo) e.valoresVariaveisPorCiclo = {};
+  if (!e.fixasValoresPorCiclo) e.fixasValoresPorCiclo = {};
+  if (!e.cartoesValoresPorCiclo) e.cartoesValoresPorCiclo = {};
   if (!e.pagosPorCiclo) e.pagosPorCiclo = {};
   if (!e.cartoesPagosPorCiclo) e.cartoesPagosPorCiclo = {};
   if (!e.parceladosPagosPorCiclo) e.parceladosPagosPorCiclo = {};
@@ -958,7 +973,8 @@ function cicloSemDados(ciclo) {
   garantirAutomacoes(estado);
   var mapas = [estado.pagosPorCiclo, estado.cartoesPagosPorCiclo,
     estado.salarioPorCiclo, estado.transferenciaFernandaPorCiclo,
-    estado.valoresVariaveisPorCiclo];
+    estado.valoresVariaveisPorCiclo, estado.fixasValoresPorCiclo,
+    estado.cartoesValoresPorCiclo];
   for (var i = 0; i < mapas.length; i++) {
     var m = mapas[i] && mapas[i][ciclo.chave];
     if (m && (typeof m !== 'object' || Object.keys(m).length)) return false;
@@ -1306,9 +1322,16 @@ function precisaInformarValor(f, ciclo, pagos) {
   var dias = Math.round((venc - hoje) / 86400000);
   return dias <= 5;
 }
+/* Valor da fixa independente por ciclo: variável informado manda;
+   depois o valor gravado naquele ciclo; sem valor próprio, o global
+   é só a referência inicial (projeção). Editar grava só no ciclo. */
 function valorNoCiclo(f, ciclo) {
-  var informados = estado.valoresVariaveisPorCiclo[ciclo.chave] || {};
-  return informados[f.id] !== undefined ? informados[f.id] : (Number(f.valor) || 0);
+  garantirAutomacoes(estado);
+  var informados = (estado.valoresVariaveisPorCiclo || {})[ciclo.chave] || {};
+  if (informados[f.id] !== undefined) return Number(informados[f.id]) || 0;
+  var doCiclo = estado.fixasValoresPorCiclo[ciclo.chave] || {};
+  return doCiclo[f.id] !== undefined
+    ? (Number(doCiclo[f.id]) || 0) : (Number(f.valor) || 0);
 }
 
 var ICONES_ITENS = {
@@ -1382,28 +1405,29 @@ function abrirPopupValorFixa(f, variavel, ciclo) {
   document.getElementById('modal-valor-desc').textContent = variavel
     ? (ciclo.deslocamento
         ? 'Valor desta conta no ciclo de ' + MESES_LONGOS[ciclo.inicio.getMonth()] + '. Grava só neste ciclo.'
-        : 'Informe o valor deste mês. Ele entra no total deste ciclo e vira a referência do próximo mês.')
-    : 'Valor mensal desta conta fixa (vale pros próximos ciclos também).';
+        : 'Informe o valor deste mês. Ele entra no total deste ciclo e grava só nele.')
+    : 'Valor desta conta no ciclo de ' + MESES_LONGOS[ciclo.inicio.getMonth()] + '. Grava só neste ciclo — os outros não mudam.';
   document.getElementById('modal-valor-rotulo').textContent =
     variavel ? 'Valor deste mês' : 'Valor';
   var input = document.getElementById('modal-valor-input');
   prepararInputValor(input, 'SEK');
-  if (variavel && !ciclo.deslocamento) input.value = '';
-  else definirValorInput(input, variavel ? valorNoCiclo(f, ciclo) : f.valor);
+  definirValorInput(input, valorNoCiclo(f, ciclo));
   abrirModal('modal-valor');
   setTimeout(function () { input.focus(); input.select(); }, 60);
 }
-function abrirPopupValorCartao(cartao) {
+function abrirPopupValorCartao(cartao, ciclo) {
   if (!podeEditar()) return;
-  valorEditando = { tipo: 'cartao', id: cartao.id, variavel: false };
+  ciclo = ciclo || cicloVisto();
+  valorEditando = { tipo: 'cartao', id: cartao.id, variavel: false, ciclo: ciclo.chave };
   document.getElementById('modal-valor-titulo').textContent = cartao.nome;
   document.getElementById('modal-valor-desc').textContent =
-    'Fatura atual deste cartão. Ela entra no total do mês' +
+    'Fatura do ciclo de ' + MESES_LONGOS[ciclo.inicio.getMonth()] +
+    ' (grava só neste ciclo). Ela entra no total do mês' +
     (cartao.moeda === 'BRL' ? ' separada em R$, fora das contas em SEK.' : '.');
-  document.getElementById('modal-valor-rotulo').textContent = 'Fatura atual';
+  document.getElementById('modal-valor-rotulo').textContent = 'Fatura deste ciclo';
   var input = document.getElementById('modal-valor-input');
   prepararInputValor(input, cartao.moeda);
-  definirValorInput(input, cartao.fatura);
+  definirValorInput(input, faturaNoCiclo(cartao, ciclo));
   abrirModal('modal-valor');
   setTimeout(function () { input.focus(); input.select(); }, 60);
 }
@@ -1492,7 +1516,10 @@ function salvarPopupValor() {
   if (valorEditando.tipo === 'cartao') {
     var cartao = estado.cartoes.filter(function (x) { return x.id === valorEditando.id; })[0];
     if (!cartao) { valorEditando = null; fecharModal('modal-valor'); return; }
-    cartao.fatura = v;
+    garantirAutomacoes(estado);
+    var chaveCartao = valorEditando.ciclo || cicloVisto().chave;
+    if (!estado.cartoesValoresPorCiclo[chaveCartao]) estado.cartoesValoresPorCiclo[chaveCartao] = {};
+    estado.cartoesValoresPorCiclo[chaveCartao][cartao.id] = v;
     valorEditando = null;
     fecharModal('modal-valor');
     salvar(); renderCartoes(); renderFixas();
@@ -1514,10 +1541,11 @@ function salvarPopupValor() {
     if (!estado.valoresVariaveisPorCiclo) estado.valoresVariaveisPorCiclo = {};
     if (!estado.valoresVariaveisPorCiclo[ciclo.chave]) estado.valoresVariaveisPorCiclo[ciclo.chave] = {};
     estado.valoresVariaveisPorCiclo[ciclo.chave][f.id] = v;
-    /* Referência do próximo mês só muda editando o ciclo atual. */
-    if (!ciclo.deslocamento) f.valor = v;
   } else {
-    f.valor = v;
+    garantirAutomacoes(estado);
+    var chaveFixa = valorEditando.ciclo || cicloVisto().chave;
+    if (!estado.fixasValoresPorCiclo[chaveFixa]) estado.fixasValoresPorCiclo[chaveFixa] = {};
+    estado.fixasValoresPorCiclo[chaveFixa][f.id] = v;
   }
   valorEditando = null;
   fecharModal('modal-valor');
@@ -1592,7 +1620,7 @@ function renderFixas() {
       btnValor.title = 'Editar valor';
       btnValor.setAttribute('aria-label', 'Editar valor de ' + f.nome);
       btnValor.addEventListener('click', function () {
-        abrirPopupValorFixa(f, !!f.variavel && !!ciclo.deslocamento, ciclo);
+        abrirPopupValorFixa(f, !!f.variavel, ciclo);
       });
       acoes.appendChild(btnValor);
     }
@@ -1777,7 +1805,7 @@ function abrirDetalhesCartao(cartao) {
   var resumo = document.getElementById('modal-cartao-resumo');
   var faturaDet = faturaEfetivaCartao(cartao, ciclo);
   resumo.innerHTML =
-    '<div class="resumo-linha"><span>Fatura atual</span><strong></strong></div>' +
+    '<div class="resumo-linha"><span>Fatura deste ciclo</span><strong></strong></div>' +
     '<div class="resumo-linha"><span>Estimada pelas compras</span><strong></strong></div>' +
     '<div class="resumo-linha"><span>Compras neste ciclo</span><strong></strong></div>';
   var valores = resumo.querySelectorAll('strong');
@@ -1908,7 +1936,7 @@ function renderCartoes() {
       var rotulo = comprasReais.length + (comprasReais.length === 1 ? ' compra neste ciclo' : ' compras neste ciclo');
       btnCompras.innerHTML = '<span></span><strong></strong>';
       btnCompras.querySelector('span').textContent = rotulo + ' ›';
-      if (Math.abs(totalCompras - (Number(cartao.fatura) || 0)) > 0.005) {
+      if (Math.abs(totalCompras - faturaNoCiclo(cartao, ciclo)) > 0.005) {
         btnCompras.querySelector('strong').textContent = fmtValor(totalCompras, cartao.moeda);
       }
       btnCompras.addEventListener('click', function () { irParaAba('compras'); });
