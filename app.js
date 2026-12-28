@@ -31,13 +31,16 @@ function estadoInicial() {
     { nome: 'Leasing (carro)', vencimento: 1 }, { nome: 'Plano celular — Sidney' },
     { nome: 'Plano celular — Fernanda' }, { nome: 'Internet' },
     { nome: 'Seguro do imóvel' }, { nome: 'Seguro Ravena', frequencia: 'trimestral', mesAncora: 11 },
-    { nome: 'Academia' }, { nome: 'ChatGPT' }
+    { nome: 'Academia' }, { nome: 'ChatGPT' },
+    { nome: 'Mensalidade terreiro (Pix)', valor: 100, moeda: 'BRL', inicioCiclo: '2026-12-22' }
   ];
   return {
     versao: 1,
     fixas: fixasSeed.map(function (f) {
-      return { id: uid(), nome: f.nome, valor: 0, vencimento: f.vencimento || null,
-        variavel: !!f.variavel, frequencia: f.frequencia || 'mensal', mesAncora: f.mesAncora };
+      return { id: f.nome.indexOf('terreiro') >= 0 ? 'mensalidade-terreiro-pix' : uid(), nome: f.nome,
+        valor: Number(f.valor) || 0, moeda: f.moeda || 'SEK', inicioCiclo: f.inicioCiclo || null,
+        vencimento: f.vencimento || null, variavel: !!f.variavel,
+        frequencia: f.frequencia || 'mensal', mesAncora: f.mesAncora };
     }),
     valoresVariaveisPorCiclo: {}, /* { ciclo: { fixaId: valorInformado } } */
     fixasValoresPorCiclo: {}, /* { ciclo: { fixaId: valor } } independente por ciclo */
@@ -97,6 +100,25 @@ try {
     }
   });
   estado.fixas = novas;
+  /* v70: mensalidade do terreiro via Pix, fixa em R$ fora das contas SEK.
+     A flag evita recriar se Sidney remover o item depois. */
+  if (!estado.fixaTerreiroV70) {
+    var terreiro = estado.fixas.filter(function (f) {
+      return /terreiro/i.test(f.nome || '');
+    })[0];
+    if (terreiro) {
+      terreiro.moeda = 'BRL';
+      if (!(Number(terreiro.valor) > 0)) terreiro.valor = 100;
+      if (!terreiro.inicioCiclo) terreiro.inicioCiclo = '2026-12-22';
+      if (!terreiro.frequencia) terreiro.frequencia = 'mensal';
+    } else {
+      estado.fixas.push({ id: 'mensalidade-terreiro-pix',
+        nome: 'Mensalidade terreiro (Pix)', valor: 100, moeda: 'BRL',
+        inicioCiclo: '2026-12-22', vencimento: null, variavel: false,
+        frequencia: 'mensal' });
+    }
+    estado.fixaTerreiroV70 = true;
+  }
   if (!estado.poupancas) estado.poupancas = [
     { id: 'poup-emergencia', nome: 'Emergência', meta: 0, guardado: 0, aporteMensal: 0 },
     { id: 'poup-pc', nome: 'PC gamer', meta: 0, guardado: 0, aporteMensal: 0 }
@@ -1114,14 +1136,20 @@ function definirTransferencia(ciclo, valor) {
   if (anterior !== estado.transferenciaFernandaPorCiclo[ciclo.chave])
     estado.transferenciaFernandaPagaPorCiclo[ciclo.chave] = false;
 }
+function moedaFixa(f) { return f && f.moeda === 'BRL' ? 'BRL' : 'SEK'; }
 function totaisGeraisCiclo(ciclo) {
   var pagos = (estado.pagosPorCiclo && estado.pagosPorCiclo[ciclo.chave]) || {};
-  var totalFixas = 0, fixasPagas = 0;
+  var totalFixas = 0, fixasPagas = 0, totalFixasBrl = 0, fixasBrlPagas = 0;
   estado.fixas.forEach(function (f) {
     if (!devidoNesteCiclo(f, ciclo)) return;
     var v = valorNoCiclo(f, ciclo);
-    totalFixas += v;
-    if (pagos[f.id]) fixasPagas += v;
+    if (moedaFixa(f) === 'BRL') {
+      totalFixasBrl += v;
+      if (pagos[f.id]) fixasBrlPagas += v;
+    } else {
+      totalFixas += v;
+      if (pagos[f.id]) fixasPagas += v;
+    }
   });
   var tc = totaisCartoes(ciclo);
   var porSetor = {};
@@ -1143,6 +1171,8 @@ function totaisGeraisCiclo(ciclo) {
     var pagoDyn = fixasPagas + tc.sekPago + transferenciaPaga;
     var totalSnap = Number(snap.totalMes) || 0;
     return { totalFixas: Number(snap.totalFixas) || 0, fixasPagas: fixasPagas,
+      totalFixasBrl: snap.totalFixasBrl !== undefined ? Number(snap.totalFixasBrl) || 0 : totalFixasBrl,
+      fixasBrlPagas: fixasBrlPagas,
       totalCartoes: Number(snap.totalCartoes) || 0, cartoesPagos: tc.sekPago,
       cartoesEstimada: false,
       transferencia: transferencia, transferenciaPaga: transferenciaPaga,
@@ -1151,6 +1181,7 @@ function totaisGeraisCiclo(ciclo) {
       porSetor: snap.porSetor || porSetor, snapshot: true };
   }
   return { totalFixas: totalFixas, fixasPagas: fixasPagas,
+    totalFixasBrl: totalFixasBrl, fixasBrlPagas: fixasBrlPagas,
     totalCartoes: tc.sek, cartoesPagos: tc.sekPago, cartoesEstimada: tc.sekEstimada,
     transferencia: transferencia, transferenciaPaga: transferenciaPaga,
     totalMes: totalFixas + tc.sek + transferencia,
@@ -1191,7 +1222,8 @@ function verificarViradaCiclo() {
   if (!snapAnterior) {
     snapAnterior = { chave: anterior.chave,
       rotulo: MESES_LONGOS[anterior.inicio.getMonth()] + '/' + anterior.inicio.getFullYear(),
-      totalFixas: tAnterior.totalFixas, totalCartoes: tAnterior.totalCartoes, totalMes: tAnterior.totalMes,
+      totalFixas: tAnterior.totalFixas, totalFixasBrl: tAnterior.totalFixasBrl,
+      totalCartoes: tAnterior.totalCartoes, totalMes: tAnterior.totalMes,
       transferenciaFernanda: tAnterior.transferencia,
       transferenciaFernandaConfirmada: transferenciaConfirmada(anterior),
       faltaPagar: tAnterior.faltaPagar, porSetor: tAnterior.porSetor, fechadoEm: new Date().toISOString() };
@@ -1292,6 +1324,7 @@ function pagosDoCiclo(chave) {
    cujo período contém o vencimento daquele mês. Simplificação: usa o mês
    do início do ciclo + 1 quando o vencimento é no começo do mês seguinte. */
 function devidoNesteCiclo(f, ciclo) {
+  if (f.inicioCiclo && ciclo.chave < f.inicioCiclo) return false;
   if (f.frequencia !== 'trimestral') return true;
   var mes = ciclo.inicio.getMonth();
   /* vencimento dia 1-21 cai no mês seguinte ao início do ciclo */
@@ -1349,6 +1382,8 @@ var ICONES_ITENS = {
   'nubank': 'data:image/webp;base64,UklGRuIEAABXRUJQVlA4INYEAACwFwCdASpgAGAAPrFQoEwnJKMiJlksIOAWCWIAwcQh7neSkm3tPKFfy0AXO+6caoWaAiVHlddKfMAYfrNoiD5Mvjs6k+WNQHkqzHR9zsf/ojhuQ7j550Wj9+D9xrU8+/R5zPg8LCoFyAtxXHf1x48eS6iybVI1jsaxtf087fvoejZ7K4XDCxKUCMtZS5ZBtmydVf/Y+KG/CpfMz4ADQqAosc1P8EvSaJxxibA+/vzWlaGttQwDVg3I5SHOuj6mJblsBBl/KAAA/v6G6Kyvi2V+xjaQnMdo0p76avRPoCM5Dz18nkLHqmB5+cdgyyJJmo+Seh+CU/x6VPAw1nruXC7CeqKzfNn/iH6A39Vgazc3cFflsfoBzCTigcD+AHau9n8YYd2K8/hdnvKXxNuPpGKD4c+BDx/jbA4rHzb7KGlUtnQppDj6IQtHLpnz73OsUdRZl2m1F3ev+l5W5Vj+vzvn+xZr0UNbwC8zGXQ/QoVmiSxZu1w0Eax48QN/JFyVuG3PvWyTKVhte3sDf9eu4NlAWA8k3fPHgyn0/+UIeN2m/fdUCkovtNu+COjre/TD5fLzlO/YN4RPXGulF7MvNB1GksEpb5Cni3FXojpVJkGENfmld2WlJ/mZv0z9A0QFn1dxbMm5fn+vbG4NuSHRm/TJs+XSS3lhTpTamo1PbJvpw37YTo5rhJdillIntiwAX6U8WCeBR6xY+h3OnLnpHnvl1v26XEMSq94fFl1sd3KRlG1DS5XPRrKt8d/Hv/hMpG+7mfJmbovuNviA3F/MdmOpaFfrB1gT0u24xXFlFqwCigvGcDmSYWiASjJBUB68idF+KPvoti8+yGdDADJKetqDEPGNUqrIf0Ic1nqqJc0f7JJNreYtGD8JFaxt1/mKoHEmCjw4fZArCG6MLmQsCi/iCkhodycCU3vfxW2fmDNXzkg3eZv6FhAUomkPYkHsaaqY8G8jKG6ecqxP5rBd0XsL7nvJma2F4og2++G9UjT0bSltL12wOszUsRwLoQERQvI9vQ7Di8HRkKvKqj2LHfgH9eMH2LdqiikjI5NYdqYBHy3bE9Fd3WX7QI6If1gN4hflrLIPCEfBKT97Ww72zWQQbOxz9KgiNpIRD+sWfMlv+yeK0BLntFJjk1eQvmzSwBk0xl9gmNbZBDl9TqGaDqFqyT8s2k+GM2G8sgzpyB1P7TAReudotenxA8GKru7mKVt4pdQIhO5TBS0GP1kYuIigRnNwh7CEbp6mZkc495u57wmWyMj/wIcn38AeokVv8kzOg1U19RIhv3NjFF4d0FuWa/e31+uLMlRolKDfhULRkUeaiUbpK7bV4OiyJnq2g2FQtBTK0eBQkKQ76F0YVs8fkDrnq/xP16XaxvAIrVijhWuDYbO96bGGVKeZj/w5CDC5PsRP8OC9qFCEMVh2jgFhs/8yTJp5N6mZA6Nr32+Y/dt99qUREL6jmtfecZNm+WUSAogScFNuVx0OqEadRu8QldMEnGPp6pO04gUxmb4tAxfOwioHVoqvwrYyNBtCZR6pGLfUI7sunci/zxZrIkHSvX+rVNgJhrEuoFpsVH2wE4CldbieRuU/JHJumhsQSVFxpAxJgHVScUxZuCycSQETe98XwV7aV9w9Ykcq+7fKdTS9AAAAAA==',
   'swedbank': 'data:image/webp;base64,UklGRggEAABXRUJQVlA4IPwDAADwEwCdASpgAGAAPrFSoE4nJCKiI5QMeOAWCUAXDI5SwBJt5fTJuCLuuUK8tH8qP1ERfWbvh/aisZ2IJW+1SNhScIKlR/sv2H2L6vDonmmgDsUACI90xxWPNGqqbdiwCMvnGDk+iKwk6a4yoGi8qaPPQoFsES84oPmKWVI/I84n/SZ3QDo0WUy5KFodryii47R4RgqxFikf+ojd4dlpuFUcB6idxX7qaAAA/vtlV/UOaqyGzTzrKG1WxFLdjFMkXrzfAJtd6p7szZUt4AOKMY2/4BofqxiarK1YJLP0GqEpPfgzfijiCz2HfQzKsW+hSECnLcW3DroExft4Nnl8tk2u0XPbRL1DwvI16vklcUMcWJRrOeO/fHoVp8wICMcaKXjdGghygPIhvdGJCKYb3mc1satzBl9G/5OIT1AGXQUvitF6E0OBwRkAkX9oguuKFvX1ju0lT9rweXigjnsD9SbpjjqE+X7W2ZDpUk3P6eOyKdBstiEmfk6up2I4h15MG2D2gZmu+pCKO2xsLtp3m7H1CAgLCRME7t8flAN8hyabNLrRbFOfXqEFNkUlSzi1DOcIfLAfBYmYUp4ggIeOCRgdantYvn2nZjI3EnFN4HQyI+/G5808chrVDFXVj4skp2rNfNCh8C7z83crv2dZqhW4nWpKjWBD7cZAaQmtjPkOXlx3hcxZ3bPWqz70dsfTmjkVDdWtJCo2MosfGZNDjVxaFUgqJvw4UPRoBNxVUt0SzK/i2Vn6QrDWjiJ+mVGNdgA2PrcP2KD5Io6PydswjleZiXzflAPcD33WZJsWKJRnZGwGzg6+C2KD8QkQJ44ywkPqw2m1/5c1G16IGgCsaA54WmBYLCIrmHbPU7G7F/hwnUOmovblNOTN+zNVDSM9EwwNyhb2ns+bnWJu1bd6rWqKKC/acUdwI53/TvKxAGn5uU6+Ii870znUdErOGrSQgx8vGGAJ7bl/OhWEJIYEZPLDbnHVUcgpbR+c0FLusapQtIuxuVGoAF7h7SOH7I0Gkkp6Q99ABhOAMqNWAMrt0Hy4AuGzesQSQieiSa1YTXmuoGK0jOY5V5MnLDOYchF6+azMvCQl4LBfYxOwYEdFDWZ3mSYvohZ8rFr0Hoi2xMnf9FRJ3FQ7qv1z/P2z3HLUwTWNysFRHA8iDjmKFqYUeuEdhXjLu6MW0zAbtdkRK9EFx+3u6HSsYWlzNAsW/ePtCCaFOTIQv7U84LUOXEgYTAZOxHLWAS3zIzf5s0rs9Dd+cmaRv0vNvJD6MIjIF/WO516sVA5BA6lt1geC4SZ/z7T1S/RhrpWJGKiBY/Fz6zWIryAGtcKVdaMaYhhDrMZP7wM6rBVNFzm86y53AAA=',
   'notebook': 'data:image/webp;base64,UklGRlAEAABXRUJQVlA4IEQEAABwFgCdASpgAGAAPrFInEqnJCKhrjMOyOAWCWIAwFwTlgmgR7wb/vPABoBueN05IkEPgU+WHdYqpgsyS4z7ProzsCn7/rEkqW8lg/+/u+aKCneuQIsHjaL6YqeGMSgK/1xov/WNQorJMqzspaWgZ1eiz7ul/Z14URBLUcbEb0kTNDo5ic30QHCE4tY23oSaH/RFnUv3NuDku4B6FWpJAShxaRY8DlDGUo7AsIUZYiWgIOmYh1yJhCwZW7yYAAD++2XGuKqm0gAFO3KdPClzUbYHRhHdgoHvrxJW/at6gsO5AaHLN+4T8y/Zgj7X0Fj9CPiFQEYy3xHrjGGjuyWaDPiyqE9RiVHwPkQDr19vlheFUhZAUJDeBY5lBKSNNCy9gdJVoi7JPGgSO5JfPSN6RfNIwlvfep+iFJkBRf9Q2Tf/NmMe/CL9ZXcdxvWIxqq5LkoF13T9gpSz9lNsOXjBUdOJq8Q+9lJUyOtTw+i5/dRmzUqF/nva6FK2Gnrx2IMowYkzpvDjsdkywTIFfuwbcEIjiLAXLCltQZXhuVpRjqrISt9/ZtD9e646evjbmIfi+M+uPaTqdsYyxPOWK/feCiZbrQMo0C9brLKzhimj0FYhvM0GpfZlvGgw1T9MkQHwQs1ZzuAZKu01wpG/JFoFGeT3yV8G4PpI85QCU3plz9qEQHioRVyDR4zBCRbsTlMRiwZgBFd3muXKBISEdh/P+sjdJTcz1m7LrrPYovgg1tTEDiJK1SrKAt4SQcz6143+3Tl1JSwlmUSAQnRXeOv6HvvXb5A6oSOd4bD9XmIf3lW2lUq9fqDkOqMW9Tu/+G/vzHrOwU8mXwozRxsKVz8bBo7kfKc9tzwHBHxFmpvoCqzWocxfIh1yPN1RpBsYKmMuF9tO1rU9wNHsgjwHN2UXY7me4FNVNHbU0KdpKri4qqq6CzPaQ8A6PakTxBVWqe6ffnrj/xFH+lfPytwmLHK5K3/g11op+Pj4SOzuFhhD8HchGXCjrKzvJUGY/hv4hbuxZfWWOUSkg7z0JM+sKZtQjDp/0GzWcZqlTyZTMuNdYjC9McY4c1QOOtAblYRDrMkkxyXZ9kJBTlQ2lw60kwGfxWbhF09uWZRuAssRW5+hyrS6GruM76cJ4z1ksaHn/iyj4SjQCQOMaAb6UNAReuoDCfOTMuM90Q+AMdp7Yb5IBbIShIWCgugPfjLFFBNu2iT5Jx3pE2JsAvN4BnBXVHfI0b40q2TvxRN/R5gVkIO2U4EhhNDuZMb+mQbWlZr2M+3GRg4ni9m2b1hhxW7tSXPYEtNPKLFdUF7+o8culLyvgR2TnBO4SRbAZBepA8P9nv7s2HwQsgGYS/ldxUqULm5xKGhQnMd2hGo0tNSb+83z1ExfHfM86dX6sCMt6OnGUTxvSoFmaAaj76O1PLDn+zYOXP0KJxB/yZQwiso+0ITPT/Vt+8gAAAA='
+,
+  'terreiro': 'data:image/webp;base64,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'
 };
 function iconeItem(nome) {
   var n = (nome || '').toLowerCase();
@@ -1361,6 +1396,7 @@ function iconeItem(nome) {
   if (n.indexOf('seguro') >= 0) return ICONES_ITENS['seguro-imovel'];
   if (n.indexOf('academia') >= 0) return ICONES_ITENS.academia;
   if (n.indexOf('chatgpt') >= 0) return ICONES_ITENS.chatgpt;
+  if (n.indexOf('terreiro') >= 0) return ICONES_ITENS.terreiro;
   if (n.indexOf('notebook') >= 0 || n.indexOf('laptop') >= 0) return ICONES_ITENS.notebook;
   if (n.indexOf('amex') >= 0 || n.indexOf('sas') >= 0) return ICONES_ITENS.amex;
   if (n.indexOf('notebook') >= 0 || n.indexOf('laptop') >= 0) return ICONES_ITENS.klarna;
@@ -1406,11 +1442,12 @@ function abrirPopupValorFixa(f, variavel, ciclo) {
     ? (ciclo.deslocamento
         ? 'Valor desta conta no ciclo de ' + MESES_LONGOS[ciclo.inicio.getMonth()] + '. Grava só neste ciclo.'
         : 'Informe o valor deste mês. Ele entra no total deste ciclo e grava só nele.')
-    : 'Valor desta conta no ciclo de ' + MESES_LONGOS[ciclo.inicio.getMonth()] + '. Grava só neste ciclo — os outros não mudam.';
+    : 'Valor desta conta no ciclo de ' + MESES_LONGOS[ciclo.inicio.getMonth()] + '. Grava só neste ciclo — os outros não mudam.' +
+      (moedaFixa(f) === 'BRL' ? ' Fica separado em R$, fora das contas em SEK.' : '');
   document.getElementById('modal-valor-rotulo').textContent =
     variavel ? 'Valor deste mês' : 'Valor';
   var input = document.getElementById('modal-valor-input');
-  prepararInputValor(input, 'SEK');
+  prepararInputValor(input, moedaFixa(f));
   definirValorInput(input, valorNoCiclo(f, ciclo));
   abrirModal('modal-valor');
   setTimeout(function () { input.focus(); input.select(); }, 60);
@@ -1568,19 +1605,27 @@ function renderFixas() {
   var lista = document.getElementById('lista-fixas');
   lista.innerHTML = '';
 
-  var ordenadas = estado.fixas.slice().sort(function (a, b) {
+  var ordenadas = estado.fixas.filter(function (f) {
+    return !(f.inicioCiclo && ciclo.chave < f.inicioCiclo);
+  }).sort(function (a, b) {
     var pa = pagos[a.id] ? 1 : 0, pb = pagos[b.id] ? 1 : 0;
     if (pa !== pb) return pa - pb; /* não pagas primeiro */
     var va = a.vencimento || 99, vb = b.vencimento || 99;
     return va - vb;
   });
 
-  var total = 0, totalPago = 0, qtdPagas = 0, qtdDevidas = 0;
+  var total = 0, totalPago = 0, totalBrl = 0, totalBrlPago = 0, qtdPagas = 0, qtdDevidas = 0;
   estado.fixas.forEach(function (f) {
     if (!devidoNesteCiclo(f, ciclo)) return;
     qtdDevidas++;
-    total += valorNoCiclo(f, ciclo);
-    if (pagos[f.id]) { totalPago += valorNoCiclo(f, ciclo); qtdPagas++; }
+    if (moedaFixa(f) === 'BRL') {
+      totalBrl += valorNoCiclo(f, ciclo);
+      if (pagos[f.id]) totalBrlPago += valorNoCiclo(f, ciclo);
+    } else {
+      total += valorNoCiclo(f, ciclo);
+      if (pagos[f.id]) totalPago += valorNoCiclo(f, ciclo);
+    }
+    if (pagos[f.id]) qtdPagas++;
   });
 
   ordenadas.forEach(function (f) {
@@ -1602,7 +1647,7 @@ function renderFixas() {
       ? 'Trimestral · próxima cobrança em ' + proximaCobrancaTxt(f, ciclo)
       : (f.vencimento ? 'Vence dia ' + f.vencimento + ' · ' : '') +
         (f.frequencia === 'trimestral' ? 'Trimestral · ' : '') +
-        (f.variavel ? 'Variável · ' : '') + fmtValor(valorNoCiclo(f, ciclo), 'SEK');
+        (f.variavel ? 'Variável · ' : '') + fmtValor(valorNoCiclo(f, ciclo), moedaFixa(f));
     corpo.appendChild(nome); corpo.appendChild(sub);
 
     var acoes = document.createElement('div');
@@ -1661,12 +1706,12 @@ function renderFixas() {
 
   /* Resumo enxuto: cada valor aparece uma vez; linha zerada some e
      "tudo pago" substitui os zeros repetidos. */
-  function detalhePago(totalGrupo, pagoGrupo) {
+  function detalhePago(totalGrupo, pagoGrupo, moeda) {
     var faltaGrupo = totalGrupo - pagoGrupo;
     if (totalGrupo <= 0) return '';
     if (faltaGrupo <= 0) return 'tudo pago ✓';
     if (pagoGrupo <= 0) return 'nada pago ainda';
-    return 'pago ' + fmtValor(pagoGrupo, 'SEK') + ' · falta ' + fmtValor(faltaGrupo, 'SEK');
+    return 'pago ' + fmtValor(pagoGrupo, moeda || 'SEK') + ' · falta ' + fmtValor(faltaGrupo, moeda || 'SEK');
   }
   var tg = totaisGeraisCiclo(ciclo);
   if (tg.snapshot) { total = tg.totalFixas; }
@@ -1674,6 +1719,15 @@ function renderFixas() {
   var detFixas = document.getElementById('fixas-detalhe');
   detFixas.textContent = detalhePago(total, totalPago);
   detFixas.style.display = detFixas.textContent ? '' : 'none';
+  if (tg.snapshot && tg.totalFixasBrl !== undefined) totalBrl = tg.totalFixasBrl;
+  var linhaFixasBrl = document.getElementById('fixas-brl-linha');
+  if (linhaFixasBrl) {
+    linhaFixasBrl.style.display = totalBrl > 0 ? '' : 'none';
+    document.getElementById('fixas-brl').textContent = fmtValor(totalBrl, 'BRL');
+    var detFixasBrl = document.getElementById('fixas-brl-detalhe');
+    detFixasBrl.textContent = detalhePago(totalBrl, totalBrlPago, 'BRL');
+    detFixasBrl.style.display = detFixasBrl.textContent ? '' : 'none';
+  }
   var tc = totaisCartoes(ciclo);
   if (tg.snapshot) tc = { sek: tg.totalCartoes, sekPago: tg.cartoesPagos, sekEstimada: false,
     brl: tc.brl, brlPago: tc.brlPago };
@@ -2211,7 +2265,7 @@ document.getElementById('btn-add-fixa').addEventListener('click', function () {
   if (!podeEditar()) return;
   var nome = prompt('Nome da conta fixa:');
   if (!nome || !nome.trim()) return;
-  estado.fixas.push({ id: uid(), nome: nome.trim(), valor: 0, vencimento: null });
+  estado.fixas.push({ id: uid(), nome: nome.trim(), valor: 0, moeda: 'SEK', vencimento: null });
   salvar(); renderFixas();
 });
 
@@ -2952,7 +3006,8 @@ function renderInicio() {
   document.getElementById('inicio-fixas-valor').textContent = fmtValor(t.totalFixas, 'SEK');
   document.getElementById('inicio-fixas-detalhe').textContent =
     qtdPagas + ' de ' + qtdDevidas + ' pagas' +
-    (qtdDevidas && qtdPagas === qtdDevidas ? ' ✓' : '');
+    (qtdDevidas && qtdPagas === qtdDevidas ? ' ✓' : '') +
+    (t.totalFixasBrl > 0 ? ' · + ' + fmtValor(t.totalFixasBrl, 'BRL') + ' à parte' : '');
 
   /* Cartões: faturas SEK + status. */
   var pagosCartao = cartoesPagosDoCiclo(ciclo.chave);

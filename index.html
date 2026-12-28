@@ -150,7 +150,7 @@
           <span class="resumo-rotulo">Total do mês</span>
           <strong id="mes-total" class="resumo-total">0 kr</strong>
         </div>
-        <button type="button" class="btn-info" aria-label="Informações" data-info="Total do mês = contas fixas do ciclo + faturas dos cartões em SEK + transferência pra Fernanda deste ciclo. As compras individuais não somam aqui — a fatura já representa elas (sem dupla contagem). Se a fatura digitada de um cartão estiver zerada e houver compras reais, o total usa a fatura estimada pelas compras, com selo (estimada); digite a fatura no ✏️ quando fechar. Previsão até o próximo salário = falta pagar + média diária de compras reais do ciclo × dias restantes: é estimativa pelo ritmo atual, não promessa. Nubank em R$ nunca entra em nenhuma conta final — é só das férias no Brasil.">i</button>
+        <button type="button" class="btn-info" aria-label="Informações" data-info="Total do mês = contas fixas do ciclo + faturas dos cartões em SEK + transferência pra Fernanda deste ciclo. As compras individuais não somam aqui — a fatura já representa elas (sem dupla contagem). Se a fatura digitada de um cartão estiver zerada e houver compras reais, o total usa a fatura estimada pelas compras, com selo (estimada); digite a fatura no ✏️ quando fechar. Previsão até o próximo salário = falta pagar + média diária de compras reais do ciclo × dias restantes: é estimativa pelo ritmo atual, não promessa. Valores em R$ (Nubank e fixas como a mensalidade do terreiro via Pix) ficam separados e nunca entram nas contas em SEK.">i</button>
       </div>
       <div class="resumo-falta" id="mes-falta-linha">
         <span id="mes-falta-rotulo">Falta pagar no mês</span>
@@ -159,6 +159,8 @@
       <div class="resumo-grupo">
         <div class="resumo-linha"><span>Fixas</span><strong id="fixas-total">0 kr</strong></div>
         <div class="resumo-detalhe" id="fixas-detalhe"></div>
+        <div class="resumo-linha" id="fixas-brl-linha" style="display:none"><span>Fixas em R$ — fora das contas SEK</span><strong id="fixas-brl">R$ 0</strong></div>
+        <div class="resumo-detalhe" id="fixas-brl-detalhe"></div>
         <div class="resumo-linha"><span>Cartões <small>(SEK)</small></span><strong id="mes-cartoes">0 kr</strong></div>
         <div class="resumo-detalhe" id="mes-cartoes-detalhe"></div>
         <div class="resumo-linha"><span>Transferência Fernanda</span><strong id="mes-fernanda">0 kr</strong></div>
@@ -287,7 +289,7 @@
   <!-- ABA CONFIG -->
   <section id="aba-config" class="aba">
     <button id="btn-atualizar-config" class="btn" style="margin-top:0">🔄 Atualizar o app</button>
-    <p class="muted versao-app" id="versao-app">Versão v69</p>
+    <p class="muted versao-app" id="versao-app">Versão v70</p>
     <div class="card">
       <h2>Conexão com a planilha</h2>
       <p class="muted" id="conexao-resumo">URL não configurada</p>
