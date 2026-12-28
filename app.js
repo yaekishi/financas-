@@ -1988,7 +1988,7 @@ function mapearCartao(nomeBruto) {
   var n = String(nomeBruto || '').toLowerCase();
   if (n.indexOf('amex') >= 0 || n.indexOf('american') >= 0 || n.indexOf('sas') >= 0) return 'amex';
   if (n.indexOf('klarna') >= 0) return /débito|debito|debit/.test(n) ? null : 'klarna';
-  if (n.indexOf('nubank') >= 0) return 'nubank';
+  if (n.indexOf('nubank') >= 0 || n.indexOf('nu pagamentos') >= 0) return 'nubank';
   if (n.indexOf('swedbank') >= 0 || n.indexOf('bankkort') >= 0) return 'swedbank';
   return null;
 }
@@ -2180,7 +2180,9 @@ function sincronizar() {
       if (!cartaoId) return; /* cartão desconhecido: ignora (ex.: Klarna débito) */
       var nova = {
         id: String(c.id), data: c.data, loja: c.loja || 'Compra',
-        valor: Number(c.valor) || 0, moeda: c.moeda || 'SEK',
+        valor: Number(c.valor) || 0,
+        /* Nubank é sempre BRL, mesmo se a planilha trouxer SEK do atalho antigo. */
+        moeda: cartaoId === 'nubank' ? 'BRL' : (c.moeda || 'SEK'),
         cartaoId: cartaoId, origem: 'applepay',
         setor: c.setor || null, descricao: c.descricao || '', titular: c.titular || ''
       };
